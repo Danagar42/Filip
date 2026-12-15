@@ -306,6 +306,9 @@ final class PetEngine {
             if stateTimer <= 0 {
                 chooseNextAutonomousState(screen: screen)
             }
+
+        case .dragging:
+            break
         }
 
         // Priority interrupts
