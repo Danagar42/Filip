@@ -1,0 +1,177 @@
+import Foundation
+import AppKit
+import CoreGraphics
+
+final class SpriteAtlas {
+    private(set) var clips: [String: ClipData] = [:]
+    private(set) var rows: Int = 15
+    private(set) var cols: Int = 4
+    private(set) var frameSize: CGSize = CGSize(width: 120, height: 120)
+
+    private var rightFrames: [Int: [NSImage]] = [:]
+    private var leftFrames: [Int: [NSImage]] = [:]
+
+    init?() {
+        guard let manifestURL = Self.findResource(name: "animations", ext: "json"),
+              let sheetURL = Self.findResource(name: "frenchie_sheet", ext: "png"),
+              let manifestData = try? Data(contentsOf: manifestURL),
+              let manifest = try? JSONDecoder().decode(AnimationManifest.self, from: manifestData),
+              let sheetNSImage = NSImage(contentsOf: sheetURL),
+              let sheetCG = sheetNSImage.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else {
+            return nil
+        }
+
+        self.rows = max(1, manifest.rows)
+        self.cols = max(1, manifest.cols)
+        for entry in manifest.clips {
+            self.clips[entry.Key] = entry.Value
+        }
+
+        sliceAndNormalize(sheet: sheetCG)
+    }
+
+    private static func findResource(name: String, ext: String) -> URL? {
+        if let url = Bundle.main.url(forResource: name, withExtension: ext) {
+            return url
+        }
+        let cwdURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("\(name).\(ext)")
+        if FileManager.default.fileExists(atPath: cwdURL.path) {
+            return cwdURL
+        }
+        return nil
+    }
+
+    private func sliceAndNormalize(sheet: CGImage) {
+        let cellW = sheet.width / cols
+        let cellH = sheet.height / rows
+
+        var rawCells: [[CGImage?]] = Array(repeating: Array(repeating: nil, count: cols), count: rows)
+        var minX = cellW
+        var minY = cellH
+        var maxX = 0
+        var maxY = 0
+
+        for r in 0..<rows {
+            for c in 0..<cols {
+                let rect = CGRect(x: c * cellW, y: r * cellH, width: cellW, height: cellH)
+                guard let cropped = sheet.cropping(to: rect) else { continue }
+                rawCells[r][c] = cropped
+                if let bounds = nonTransparentBounds(of: cropped) {
+                    minX = min(minX, Int(bounds.minX))
+                    minY = min(minY, Int(bounds.minY))
+                    maxX = max(maxX, Int(bounds.maxX))
+                    maxY = max(maxY, Int(bounds.maxY))
+                }
+            }
+        }
+
+        if maxX <= minX || maxY <= minY {
+            minX = 0; minY = 0; maxX = cellW; maxY = cellH
+        }
+
+        let pad = 4
+        let cropX = max(0, minX - pad)
+        let cropY = max(0, minY - pad)
+        let cropW = min(cellW - cropX, (maxX - minX) + pad * 2)
+        let cropH = min(cellH - cropY, (maxY - minY) + pad * 2)
+        let trimRect = CGRect(x: cropX, y: cropY, width: max(1, cropW), height: max(1, cropH))
+
+        let targetHeight: CGFloat = 124.0
+        let aspect = CGFloat(trimRect.width) / CGFloat(trimRect.height)
+        let targetWidth = round(targetHeight * aspect)
+        self.frameSize = CGSize(width: targetWidth, height: targetHeight)
+
+        for r in 0..<rows {
+            var rList: [NSImage] = []
+            var lList: [NSImage] = []
+            for c in 0..<cols {
+                guard let cell = rawCells[r][c],
+                      let trimmed = cell.cropping(to: trimRect) else { continue }
+                let rightImg = renderNSImage(from: trimmed, size: frameSize, flippedHorizontal: false)
+                let leftImg = renderNSImage(from: trimmed, size: frameSize, flippedHorizontal: true)
+                rList.append(rightImg)
+                lList.append(leftImg)
+            }
+            rightFrames[r] = rList
+            leftFrames[r] = lList
+        }
+    }
+
+    private func nonTransparentBounds(of image: CGImage) -> CGRect? {
+        let w = image.width
+        let h = image.height
+        let bytesPerRow = w * 4
+        var pixels = [UInt8](repeating: 0, count: h * bytesPerRow)
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        var minX = w, minY = h, maxX = -1, maxY = -1
+        for y in 0..<h {
+            let rowOffset = y * bytesPerRow
+            for x in 0..<w {
+                let alpha = pixels[rowOffset + x * 4 + 3]
+                if alpha > 12 {
+                    if x < minX { minX = x }
+                    if x > maxX { maxX = x }
+                    if y < minY { minY = y }
+                    if y > maxY { maxY = y }
+                }
+            }
+        }
+
+        guard maxX >= minX && maxY >= minY else { return nil }
+        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+    }
+
+    private func renderNSImage(from cgImage: CGImage, size: CGSize, flippedHorizontal: Bool) -> NSImage {
+        let img = NSImage(size: size)
+        img.lockFocus()
+        if let ctx = NSGraphicsContext.current?.cgContext {
+            ctx.interpolationQuality = .high
+            if flippedHorizontal {
+                ctx.translateBy(x: size.width, y: 0)
+                ctx.scaleBy(x: -1, y: 1)
+            }
+            ctx.draw(cgImage, in: CGRect(origin: .zero, size: size))
+        }
+        img.unlockFocus()
+        return img
+    }
+
+    func clip(for key: String) -> ClipData {
+        return clips[key] ?? clips["Idle"] ?? ClipData(row: 0, frames: 4, loop: true, durationsMs: [400, 400, 400, 400])
+    }
+
+    func frame(clipKey: String, frameIndex: Int, facingRight: Bool) -> NSImage? {
+        let c = clip(for: clipKey)
+        let list = facingRight ? rightFrames[c.row] : leftFrames[c.row]
+        guard let frames = list, !frames.isEmpty else { return nil }
+        let idx = max(0, frameIndex % frames.count)
+        return frames[idx]
+    }
+
+    func menuBarIcon() -> NSImage? {
+        guard let base = frame(clipKey: "Idle", frameIndex: 0, facingRight: true) else { return nil }
+        let iconSize = NSSize(width: 20, height: 20)
+        let icon = NSImage(size: iconSize)
+        icon.lockFocus()
+        base.draw(in: NSRect(origin: .zero, size: iconSize),
+                  from: NSRect(origin: .zero, size: base.size),
+                  operation: .sourceOver,
+                  fraction: 1.0)
+        icon.unlockFocus()
+        icon.isTemplate = false
+        return icon
+    }
+}

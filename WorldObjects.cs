@@ -1,0 +1,1982 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Windows.Forms;
+
+namespace FrenchiePet
+{
+    internal enum ToyKind
+    {
+        Ball,
+        Bone
+    }
+
+    internal enum TreasureKind
+    {
+        GoldenBone,
+        Sock,
+        AutumnLeaf
+    }
+
+    internal abstract class LayeredPropForm : Form
+    {
+        private IntPtr _cachedHBitmap = IntPtr.Zero;
+        protected bool OwnsCachedHBitmap = true;
+        private int _bmpWidth;
+        private int _bmpHeight;
+        private int _lastX = int.MinValue;
+        private int _lastY = int.MinValue;
+        private IntPtr _lastHBitmap = IntPtr.Zero;
+        private byte _alpha = 255;
+        private byte _lastAlpha = 255;
+
+        public float PosX;
+        public float PosY;
+        public float VelX;
+        public float VelY;
+        public bool IsDragging { get; protected set; }
+
+        public event Action<LayeredPropForm> RightClicked;
+        public event Action PropInteracted;
+
+        protected bool MouseDownState;
+        protected Point MouseDownScreen;
+        protected Point DragOffset;
+        protected Point PrevDragScreen;
+
+        protected LayeredPropForm()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            TopMost = true;
+
+            MouseDown += HandleMouseDown;
+            MouseMove += HandleMouseMove;
+            MouseUp += HandleMouseUp;
+            MouseCaptureChanged += HandleMouseCaptureChanged;
+        }
+
+        public int PropWidth { get { return _bmpWidth; } }
+        public int PropHeight { get { return _bmpHeight; } }
+        public float CenterX { get { return PosX + _bmpWidth * 0.5f; } }
+        public float CenterY { get { return PosY + _bmpHeight * 0.5f; } }
+        public byte Alpha
+        {
+            get { return _alpha; }
+            set
+            {
+                if (_alpha != value)
+                {
+                    _alpha = value;
+                    Render(false);
+                }
+            }
+        }
+
+        protected override bool ShowWithoutActivation
+        {
+            get { return true; }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= NativeMethods.WS_EX_LAYERED
+                            | NativeMethods.WS_EX_TOPMOST
+                            | NativeMethods.WS_EX_TOOLWINDOW
+                            | NativeMethods.WS_EX_NOACTIVATE;
+                return cp;
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == NativeMethods.WM_MOUSEACTIVATE)
+            {
+                m.Result = (IntPtr)NativeMethods.MA_NOACTIVATE;
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            Render(true);
+        }
+
+        protected void SetPropBitmap(Bitmap argbBitmap)
+        {
+            IntPtr oldHBitmap = _cachedHBitmap;
+            bool ownedOld = OwnsCachedHBitmap;
+            _cachedHBitmap = IntPtr.Zero;
+            _lastHBitmap = IntPtr.Zero;
+            OwnsCachedHBitmap = true;
+
+            using (Bitmap premul = SpriteAtlas.CreatePremultipliedCopy(argbBitmap))
+            {
+                _bmpWidth = premul.Width;
+                _bmpHeight = premul.Height;
+                _cachedHBitmap = premul.GetHbitmap(Color.FromArgb(0));
+            }
+
+            if (ownedOld && oldHBitmap != IntPtr.Zero)
+            {
+                NativeMethods.DeleteObject(oldHBitmap);
+            }
+
+            Size = new Size(_bmpWidth, _bmpHeight);
+            Render(true);
+        }
+
+        protected void UseExternalHBitmap(IntPtr hBitmap, int width, int height)
+        {
+            if (OwnsCachedHBitmap && _cachedHBitmap != IntPtr.Zero && _cachedHBitmap != hBitmap)
+            {
+                NativeMethods.DeleteObject(_cachedHBitmap);
+            }
+            OwnsCachedHBitmap = false;
+            _cachedHBitmap = hBitmap;
+            _bmpWidth = width;
+            _bmpHeight = height;
+            _lastHBitmap = IntPtr.Zero;
+            Size = new Size(_bmpWidth, _bmpHeight);
+            Render(false);
+        }
+
+        public void Render(bool force)
+        {
+            if (!IsHandleCreated || !Visible || _cachedHBitmap == IntPtr.Zero) return;
+
+            int x = (int)Math.Round(PosX);
+            int y = (int)Math.Round(PosY);
+            if (!force && x == _lastX && y == _lastY && _cachedHBitmap == _lastHBitmap && _alpha == _lastAlpha)
+            {
+                return;
+            }
+
+            if (NativeMethods.ApplyLayeredHBitmap(Handle, _cachedHBitmap, _bmpWidth, _bmpHeight, x, y, _alpha))
+            {
+                _lastX = x;
+                _lastY = y;
+                _lastHBitmap = _cachedHBitmap;
+                _lastAlpha = _alpha;
+            }
+        }
+
+        private void NotifyInteracted()
+        {
+            if (PropInteracted != null)
+            {
+                PropInteracted();
+            }
+        }
+
+        private void HandleMouseDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Right)
+            {
+                OnPropRightClicked();
+                if (RightClicked != null)
+                {
+                    RightClicked(this);
+                }
+                NotifyInteracted();
+                return;
+            }
+
+            if (e.Button != MouseButtons.Left) return;
+            MouseDownState = true;
+            IsDragging = false;
+            MouseDownScreen = Cursor.Position;
+            PrevDragScreen = MouseDownScreen;
+            DragOffset = new Point(MouseDownScreen.X - (int)Math.Round(PosX), MouseDownScreen.Y - (int)Math.Round(PosY));
+            Capture = true;
+            OnGrabStarted();
+            NotifyInteracted();
+        }
+
+        private void HandleMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!MouseDownState) return;
+            Point cur = Cursor.Position;
+            if (!IsDragging)
+            {
+                int dx = cur.X - MouseDownScreen.X;
+                int dy = cur.Y - MouseDownScreen.Y;
+                if (dx * dx + dy * dy >= 25)
+                {
+                    IsDragging = true;
+                    VelX = 0f;
+                    VelY = 0f;
+                    OnDragStarted();
+                }
+            }
+
+            if (IsDragging && !SuppressDefaultDrag)
+            {
+                float throwVx = (cur.X - PrevDragScreen.X) * 28f;
+                float throwVy = (cur.Y - PrevDragScreen.Y) * 28f;
+                VelX = Clamp(VelX * 0.4f + throwVx * 0.6f, -950f, 950f);
+                VelY = Clamp(VelY * 0.4f + throwVy * 0.6f, -950f, 950f);
+                PrevDragScreen = cur;
+
+                Rectangle virt = SystemInformation.VirtualScreen;
+                PosX = Clamp(cur.X - DragOffset.X, virt.Left, virt.Right - _bmpWidth);
+                PosY = Clamp(cur.Y - DragOffset.Y, virt.Top, virt.Bottom - _bmpHeight);
+                Render(false);
+            }
+        }
+
+        private void HandleMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || !MouseDownState) return;
+            MouseDownState = false;
+            Capture = false;
+
+            if (IsDragging)
+            {
+                IsDragging = false;
+                OnDragReleased();
+            }
+            else
+            {
+                OnPropClicked();
+            }
+            OnGrabReleased();
+            NotifyInteracted();
+        }
+
+        private void HandleMouseCaptureChanged(object sender, EventArgs e)
+        {
+            if (!Capture && MouseDownState)
+            {
+                MouseDownState = false;
+                if (IsDragging)
+                {
+                    IsDragging = false;
+                    OnDragReleased();
+                }
+                OnGrabReleased();
+            }
+        }
+
+        protected virtual bool SuppressDefaultDrag { get { return false; } }
+        protected virtual void OnGrabStarted() { }
+        protected virtual void OnGrabReleased() { }
+        protected virtual void OnPropClicked() { }
+        protected virtual void OnPropRightClicked() { }
+        protected virtual void OnDragStarted() { }
+        protected virtual void OnDragReleased() { }
+
+        protected Rectangle GetCurrentWorkArea()
+        {
+            Point center = new Point((int)Math.Round(CenterX), (int)Math.Round(CenterY));
+            return Screen.FromPoint(center).WorkingArea;
+        }
+
+        protected static float Clamp(float value, float min, float max)
+        {
+            if (max < min) return min;
+            if (value < min) return min;
+            if (value > max) return max;
+            return value;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (OwnsCachedHBitmap && _cachedHBitmap != IntPtr.Zero)
+            {
+                NativeMethods.DeleteObject(_cachedHBitmap);
+            }
+            _cachedHBitmap = IntPtr.Zero;
+            base.Dispose(disposing);
+        }
+    }
+
+    internal sealed class BedProp : LayeredPropForm
+    {
+        public event Action BedClicked;
+        public event Action BedMoved;
+
+        public BedProp(float x, Rectangle workArea, int targetWidthPx)
+        {
+            RebuildGraphic(targetWidthPx);
+            PosX = Clamp(x, workArea.Left + 8, workArea.Right - PropWidth - 8);
+            PosY = workArea.Bottom - PropHeight;
+            Render(true);
+        }
+
+        public void RebuildGraphic(int targetWidthPx)
+        {
+            string[] art = new string[]
+            {
+                ".....OOOOOOOOOOOO.....",
+                "...OOXXLLLXXLLLXXOO...",
+                "..OXXLLXXDDXXDDLLXXO..",
+                ".OXLLXXDDHHHHDDXXLLXO.",
+                "OXLXXDDHHHHHHHHDDXXLXO",
+                "OXXXXDHHDDDDDDHHDXXXXO",
+                "OXXXXLLXXXXXXXXLLXXXXO",
+                "OXXXXXXLLLLLLXXXXXXXXO",
+                ".OXXDDXXXXXXXXXXDDXXO.",
+                "..OODDDDDDDDDDDDDDOO..",
+                "....OOOOOOOOOOOOOO...."
+            };
+
+            int cols = art[0].Length;
+            int rows = art.Length;
+            int px = Math.Max(2, (int)Math.Round(targetWidthPx / (float)cols));
+
+            using (Bitmap bmp = new Bitmap(cols * px, rows * px, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                using (SolidBrush bOut = new SolidBrush(Color.FromArgb(255, 58, 36, 30)))
+                using (SolidBrush bMain = new SolidBrush(Color.FromArgb(255, 244, 140, 42)))
+                using (SolidBrush bLight = new SolidBrush(Color.FromArgb(255, 255, 180, 92)))
+                using (SolidBrush bDark = new SolidBrush(Color.FromArgb(255, 212, 106, 22)))
+                using (SolidBrush bHollow = new SolidBrush(Color.FromArgb(255, 178, 80, 14)))
+                {
+                    for (int r = 0; r < rows; r++)
+                    {
+                        string line = art[r];
+                        for (int c = 0; c < cols; c++)
+                        {
+                            char ch = line[c];
+                            if (ch == '.') continue;
+                            Brush b = bMain;
+                            if (ch == 'O') b = bOut;
+                            else if (ch == 'L') b = bLight;
+                            else if (ch == 'D') b = bDark;
+                            else if (ch == 'H') b = bHollow;
+                            g.FillRectangle(b, c * px, r * px, px, px);
+                        }
+                    }
+                }
+
+                SetPropBitmap(bmp);
+            }
+        }
+
+        protected override void OnPropClicked()
+        {
+            if (BedClicked != null)
+            {
+                BedClicked();
+            }
+        }
+
+        protected override void OnDragReleased()
+        {
+            SnapToTaskbar();
+            if (BedMoved != null)
+            {
+                BedMoved();
+            }
+        }
+
+        public void SnapToTaskbar()
+        {
+            Rectangle wa = GetCurrentWorkArea();
+            PosX = Clamp(PosX, wa.Left + 8, wa.Right - PropWidth - 8);
+            PosY = wa.Bottom - PropHeight;
+            Render(true);
+        }
+    }
+    internal sealed class BalloonProp : LayeredPropForm
+    {
+        private float _swayPhase;
+        private readonly Color _color;
+
+        public bool IsAutonomous;
+        public bool IsFloatingAway;
+        public int AutonomousBoopsLeft;
+        public float UntouchedSeconds;
+
+        public BalloonProp(float x, float y, Color color, float scale)
+        {
+            _color = color;
+            _swayPhase = (float)(new Random(Guid.NewGuid().GetHashCode()).NextDouble() * Math.PI * 2.0);
+            PosX = x;
+            PosY = y;
+            VelY = -40f;
+            RebuildGraphic(scale);
+        }
+
+        public void RebuildGraphic(float scale)
+        {
+            int px = Math.Max(2, (int)Math.Round(3f * scale));
+            int w = 13 * px;
+            int h = 19 * px;
+
+            using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                string[] art = new string[]
+                {
+                    "....OOOOO....",
+                    "..OOXXXXXOO..",
+                    ".OXXWWXXXXXO.",
+                    ".OXWWXXXXXXO.",
+                    "OXXWXXXXXXXXO",
+                    "OXXXXXXXXXXXO",
+                    "OXXXXXXXXXXXO",
+                    "OXXXXXXXXXDDO",
+                    ".OXXXXXXXDDO.",
+                    ".OXXXXXXDDDO.",
+                    "..OOXXXXDOO..",
+                    "....OOOOO....",
+                    ".....OXO.....",
+                    "......S......",
+                    ".....S.......",
+                    "......S......",
+                    ".......S.....",
+                    "......S......",
+                    ".....S......."
+                };
+
+                Color dark = Color.FromArgb(255, Math.Max(0, _color.R - 55), Math.Max(0, _color.G - 55), Math.Max(0, _color.B - 55));
+                Color outline = Color.FromArgb(255, 45, 35, 50);
+                Color shine = Color.FromArgb(255, 255, 255, 255);
+                Color strColor = Color.FromArgb(220, 210, 210, 220);
+
+                using (SolidBrush bFill = new SolidBrush(_color))
+                using (SolidBrush bDark = new SolidBrush(dark))
+                using (SolidBrush bOut = new SolidBrush(outline))
+                using (SolidBrush bShine = new SolidBrush(shine))
+                using (SolidBrush bStr = new SolidBrush(strColor))
+                {
+                    for (int r = 0; r < art.Length; r++)
+                    {
+                        string row = art[r];
+                        for (int c = 0; c < row.Length; c++)
+                        {
+                            char ch = row[c];
+                            if (ch == '.') continue;
+                            Brush b = bFill;
+                            if (ch == 'O') b = bOut;
+                            else if (ch == 'W') b = bShine;
+                            else if (ch == 'D') b = bDark;
+                            else if (ch == 'S') b = bStr;
+                            g.FillRectangle(b, c * px, r * px, px, px);
+                        }
+                    }
+                }
+
+                SetPropBitmap(bmp);
+            }
+        }
+
+        public void BoopUp(float kickX, float kickY)
+        {
+            VelX = kickX;
+            VelY = kickY;
+            UntouchedSeconds = 0f;
+        }
+
+        public bool IsOffscreenTop()
+        {
+            Rectangle wa = GetCurrentWorkArea();
+            return PosY + PropHeight < wa.Top - 16;
+        }
+
+        protected override void OnDragStarted()
+        {
+            IsFloatingAway = false;
+            UntouchedSeconds = 0f;
+            if (IsAutonomous && AutonomousBoopsLeft < 3)
+            {
+                AutonomousBoopsLeft = 3;
+            }
+        }
+
+        protected override void OnPropClicked()
+        {
+            IsFloatingAway = false;
+            UntouchedSeconds = 0f;
+            if (IsAutonomous && AutonomousBoopsLeft < 3)
+            {
+                AutonomousBoopsLeft = 3;
+            }
+            Random rng = new Random(Guid.NewGuid().GetHashCode());
+            BoopUp((float)(rng.Next(-120, 121)), -260f);
+        }
+
+        protected override void OnPropRightClicked()
+        {
+            // Natural playful boop on right-click too (no desktop UI)
+            OnPropClicked();
+        }
+
+        public void StepPhysics(float dt, float physicsScale)
+        {
+            if (IsDragging) return;
+
+            _swayPhase += dt * 2.6f;
+
+            if (IsFloatingAway)
+            {
+                // Drift gracefully up and off the top of the screen
+                VelY -= 115f * physicsScale * dt;
+                if (VelY < -165f * physicsScale) VelY = -165f * physicsScale;
+                VelX += (float)Math.Sin(_swayPhase) * 28f * physicsScale * dt;
+                VelX *= (float)Math.Pow(0.55, dt);
+
+                PosX += VelX * dt;
+                PosY += VelY * dt;
+                Render(false);
+                return;
+            }
+
+            UntouchedSeconds += dt;
+
+            float gravity = 105f * physicsScale;
+            VelY += gravity * dt;
+            VelX += (float)Math.Sin(_swayPhase) * 26f * physicsScale * dt;
+
+            float drag = (float)Math.Pow(0.45, dt);
+            VelX *= drag;
+            if (VelY > 95f * physicsScale) VelY = 95f * physicsScale;
+
+            PosX += VelX * dt;
+            PosY += VelY * dt;
+
+            Rectangle wa = GetCurrentWorkArea();
+            if (PosX < wa.Left)
+            {
+                PosX = wa.Left;
+                VelX = Math.Abs(VelX) * 0.75f + 20f;
+            }
+            else if (PosX > wa.Right - PropWidth)
+            {
+                PosX = wa.Right - PropWidth;
+                VelX = -Math.Abs(VelX) * 0.75f - 20f;
+            }
+
+            if (PosY < wa.Top)
+            {
+                PosY = wa.Top;
+                VelY = Math.Abs(VelY) * 0.5f;
+            }
+            else if (PosY > wa.Bottom - PropHeight)
+            {
+                PosY = wa.Bottom - PropHeight;
+                VelY = -Math.Abs(VelY) * 0.65f;
+                if (Math.Abs(VelY) < 18f) VelY = 0f;
+            }
+
+            Render(false);
+        }
+    }
+
+    internal sealed class ToyProp : LayeredPropForm
+    {
+        public ToyKind Kind { get; private set; }
+        public bool IsCarried;
+        public bool PendingFetch;
+        public bool IsAutonomous;
+        public float UntouchedSeconds;
+
+        public event Action<ToyProp> ToyThrown;
+        public event Action<ToyProp> ToyGrabbed;
+
+        public ToyProp(float x, float y, ToyKind kind, float scale)
+        {
+            Kind = kind;
+            PosX = x;
+            PosY = y;
+            RebuildGraphic(scale);
+        }
+
+        public void RebuildGraphic(float scale)
+        {
+            int px = Math.Max(2, (int)Math.Round(3f * scale));
+            string[] art;
+            if (Kind == ToyKind.Ball)
+            {
+                art = new string[]
+                {
+                    "..OOOO..",
+                    ".OXXWWO.",
+                    "OXXWXXXO",
+                    "OXXSSXXO",
+                    "OXXSSXXO",
+                    "OXXXXXDO",
+                    ".OXXDDO.",
+                    "..OOOO.."
+                };
+            }
+            else
+            {
+                art = new string[]
+                {
+                    ".OO......OO.",
+                    "OXXO....OXXO",
+                    "OXWOOOOOOXXO",
+                    ".OXXXXXXXXO.",
+                    "OXXOOOOOODDO",
+                    "ODDO....ODDO",
+                    ".OO......OO."
+                };
+            }
+
+            int cols = art[0].Length;
+            int rows = art.Length;
+            using (Bitmap bmp = new Bitmap(cols * px, rows * px, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                Color mainColor = (Kind == ToyKind.Ball) ? Color.FromArgb(255, 162, 232, 62) : Color.FromArgb(255, 248, 240, 220);
+                Color shadeColor = (Kind == ToyKind.Ball) ? Color.FromArgb(255, 110, 178, 35) : Color.FromArgb(255, 212, 198, 172);
+                Color stripeColor = Color.FromArgb(255, 255, 255, 255);
+                Color outline = Color.FromArgb(255, 42, 36, 44);
+
+                using (SolidBrush bMain = new SolidBrush(mainColor))
+                using (SolidBrush bShade = new SolidBrush(shadeColor))
+                using (SolidBrush bStripe = new SolidBrush(stripeColor))
+                using (SolidBrush bOut = new SolidBrush(outline))
+                {
+                    for (int r = 0; r < rows; r++)
+                    {
+                        for (int c = 0; c < cols; c++)
+                        {
+                            char ch = art[r][c];
+                            if (ch == '.') continue;
+                            Brush b = bMain;
+                            if (ch == 'O') b = bOut;
+                            else if (ch == 'W' || ch == 'S') b = bStripe;
+                            else if (ch == 'D') b = bShade;
+                            g.FillRectangle(b, c * px, r * px, px, px);
+                        }
+                    }
+                }
+
+                SetPropBitmap(bmp);
+            }
+        }
+
+        public void Kick(float vx, float vy)
+        {
+            VelX = vx;
+            VelY = vy;
+            UntouchedSeconds = 0f;
+        }
+
+        protected override void OnDragStarted()
+        {
+            if (IsCarried)
+            {
+                IsCarried = false;
+            }
+            PendingFetch = false;
+            UntouchedSeconds = 0f;
+            if (ToyGrabbed != null)
+            {
+                ToyGrabbed(this);
+            }
+        }
+
+        protected override void OnDragReleased()
+        {
+            IsCarried = false;
+            PendingFetch = true;
+            UntouchedSeconds = 0f;
+            if (ToyThrown != null)
+            {
+                ToyThrown(this);
+            }
+        }
+
+        protected override void OnPropClicked()
+        {
+            if (IsCarried) return;
+            Random rng = new Random(Guid.NewGuid().GetHashCode());
+            Kick((float)rng.Next(-220, 221), -280f);
+            PendingFetch = true;
+            UntouchedSeconds = 0f;
+            if (ToyThrown != null)
+            {
+                ToyThrown(this);
+            }
+        }
+
+        protected override void OnPropRightClicked()
+        {
+            // Playful toss instead of deleting silently so desktop stays Zero-UI
+            OnPropClicked();
+        }
+
+        public void StepPhysics(float dt, float physicsScale)
+        {
+            if (IsDragging || IsCarried)
+            {
+                UntouchedSeconds = 0f;
+                return;
+            }
+
+            float gravity = 920f * physicsScale;
+            VelY += gravity * dt;
+            PosX += VelX * dt;
+            PosY += VelY * dt;
+
+            Rectangle wa = GetCurrentWorkArea();
+            float groundY = wa.Bottom - PropHeight;
+
+            if (PosY >= groundY)
+            {
+                PosY = groundY;
+                if (Math.Abs(VelY) > 65f * physicsScale)
+                {
+                    VelY = -VelY * 0.56f;
+                }
+                else
+                {
+                    VelY = 0f;
+                }
+                VelX *= (float)Math.Pow(0.08, dt);
+                if (Math.Abs(VelX) < 6f) VelX = 0f;
+
+                if (VelX == 0f && VelY == 0f && !PendingFetch)
+                {
+                    UntouchedSeconds += dt;
+                }
+            }
+
+            if (PosX < wa.Left)
+            {
+                PosX = wa.Left;
+                VelX = Math.Abs(VelX) * 0.7f;
+            }
+            else if (PosX > wa.Right - PropWidth)
+            {
+                PosX = wa.Right - PropWidth;
+                VelX = -Math.Abs(VelX) * 0.7f;
+            }
+
+            Render(false);
+        }
+    }
+
+    internal sealed class FoodBowlProp : LayeredPropForm
+    {
+        private float _scale;
+        public int FoodLevel { get; private set; }
+        public event Action BowlRefilled;
+
+        public FoodBowlProp(float x, Rectangle workArea, float scale)
+        {
+            _scale = scale;
+            FoodLevel = 0;
+            RebuildGraphic(scale);
+
+            PosX = Clamp(x, workArea.Left + 20, workArea.Right - PropWidth - 20);
+            PosY = workArea.Bottom - PropHeight;
+            Render(true);
+        }
+
+        public void Refill()
+        {
+            FoodLevel = 4;
+            RebuildGraphic(_scale);
+            if (BowlRefilled != null)
+            {
+                BowlRefilled();
+            }
+        }
+
+        public bool TakeBite()
+        {
+            if (FoodLevel <= 0) return false;
+            FoodLevel--;
+            RebuildGraphic(_scale);
+            return true;
+        }
+
+        public void RebuildGraphic(float scale)
+        {
+            _scale = scale;
+            int px = Math.Max(2, (int)Math.Round(3f * scale));
+            int cols = 16;
+            int rows = 10;
+
+            using (Bitmap bmp = new Bitmap(cols * px, rows * px, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                string[] foodArt;
+                if (FoodLevel >= 4)
+                {
+                    foodArt = new string[]
+                    {
+                        ".....OOOOOO.....",
+                        "...OOKLKKLKOO...",
+                        "..OKLKKKKKDKLO..",
+                        ".OOKKKKKKKKKKOO."
+                    };
+                }
+                else if (FoodLevel == 3)
+                {
+                    foodArt = new string[]
+                    {
+                        "................",
+                        "....OOOOOOOO....",
+                        "..OKLKKKKKDKLO..",
+                        ".OOKKKKKKKKKKOO."
+                    };
+                }
+                else if (FoodLevel == 2)
+                {
+                    foodArt = new string[]
+                    {
+                        "................",
+                        "................",
+                        "...OOKLKKDKOO...",
+                        ".OOKKKKKKKKKKOO."
+                    };
+                }
+                else if (FoodLevel == 1)
+                {
+                    foodArt = new string[]
+                    {
+                        "................",
+                        "................",
+                        "................",
+                        "..OOOKKDKLKKOO.."
+                    };
+                }
+                else
+                {
+                    foodArt = new string[]
+                    {
+                        "................",
+                        "................",
+                        "................",
+                        "................"
+                    };
+                }
+
+                string[] bowlArt = new string[]
+                {
+                    "..OOOOOOOOOOOO..",
+                    ".OOWWWWWWWWWROO.",
+                    "OORRRRRRRRRRRROO",
+                    "ORRRRRRRRRRRRDRO",
+                    "ORRRRRRRRRRRDDRO",
+                    ".OOOOOOOOOOOOOO."
+                };
+
+                using (SolidBrush bOut = new SolidBrush(Color.FromArgb(255, 52, 28, 22)))
+                using (SolidBrush bBowl = new SolidBrush(Color.FromArgb(255, 182, 112, 72)))
+                using (SolidBrush bBowlDark = new SolidBrush(Color.FromArgb(255, 146, 82, 52)))
+                using (SolidBrush bShine = new SolidBrush(Color.FromArgb(255, 212, 148, 102)))
+                using (SolidBrush bKibble = new SolidBrush(Color.FromArgb(255, 134, 82, 46)))
+                using (SolidBrush bKibbleLight = new SolidBrush(Color.FromArgb(255, 174, 114, 68)))
+                using (SolidBrush bKibbleDark = new SolidBrush(Color.FromArgb(255, 92, 52, 28)))
+                {
+                    for (int r = 0; r < foodArt.Length; r++)
+                    {
+                        for (int c = 0; c < cols; c++)
+                        {
+                            char ch = foodArt[r][c];
+                            if (ch == '.') continue;
+                            Brush b = bKibble;
+                            if (ch == 'O') b = bOut;
+                            else if (ch == 'L') b = bKibbleLight;
+                            else if (ch == 'D') b = bKibbleDark;
+                            g.FillRectangle(b, c * px, r * px, px, px);
+                        }
+                    }
+
+                    for (int r = 0; r < bowlArt.Length; r++)
+                    {
+                        for (int c = 0; c < cols; c++)
+                        {
+                            char ch = bowlArt[r][c];
+                            if (ch == '.') continue;
+                            Brush b = bBowl;
+                            if (ch == 'O') b = bOut;
+                            else if (ch == 'W') b = bShine;
+                            else if (ch == 'D') b = bBowlDark;
+                            g.FillRectangle(b, c * px, (r + 4) * px, px, px);
+                        }
+                    }
+                }
+
+                SetPropBitmap(bmp);
+            }
+        }
+
+        protected override void OnPropClicked()
+        {
+            Refill();
+        }
+
+        protected override void OnDragReleased()
+        {
+            SnapToTaskbar();
+        }
+
+        public void SnapToTaskbar()
+        {
+            Rectangle wa = GetCurrentWorkArea();
+            PosX = Clamp(PosX, wa.Left + 8, wa.Right - PropWidth - 8);
+            PosY = wa.Bottom - PropHeight;
+            Render(true);
+        }
+    }
+    internal sealed class CrumbProp : LayeredPropForm
+    {
+        public bool OnGround { get; private set; }
+
+        public CrumbProp(float x, float y, float vx, float vy, float scale)
+        {
+            PosX = x;
+            PosY = y;
+            VelX = vx;
+            VelY = vy;
+            OnGround = false;
+            RebuildGraphic(scale);
+        }
+
+        public void RebuildGraphic(float scale)
+        {
+            int px = Math.Max(2, (int)Math.Round(2.5f * scale));
+            string[] art = new string[]
+            {
+                ".OO.",
+                "OLKO",
+                "OKDO",
+                ".OO."
+            };
+
+            using (Bitmap bmp = new Bitmap(4 * px, 4 * px, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                using (SolidBrush bOut = new SolidBrush(Color.FromArgb(255, 58, 36, 22)))
+                using (SolidBrush bMain = new SolidBrush(Color.FromArgb(255, 162, 102, 52)))
+                using (SolidBrush bLight = new SolidBrush(Color.FromArgb(255, 206, 146, 86)))
+                using (SolidBrush bDark = new SolidBrush(Color.FromArgb(255, 118, 68, 30)))
+                {
+                    for (int r = 0; r < 4; r++)
+                    {
+                        for (int c = 0; c < 4; c++)
+                        {
+                            char ch = art[r][c];
+                            if (ch == '.') continue;
+                            Brush b = bMain;
+                            if (ch == 'O') b = bOut;
+                            else if (ch == 'L') b = bLight;
+                            else if (ch == 'D') b = bDark;
+                            g.FillRectangle(b, c * px, r * px, px, px);
+                        }
+                    }
+                }
+
+                SetPropBitmap(bmp);
+            }
+
+            if (OnGround)
+            {
+                Rectangle wa = GetCurrentWorkArea();
+                PosX = Clamp(PosX, wa.Left + 4, wa.Right - PropWidth - 4);
+                PosY = wa.Bottom - PropHeight;
+                Render(true);
+            }
+        }
+
+        protected override void OnDragReleased()
+        {
+            OnGround = false;
+        }
+
+        public void StepPhysics(float dt, float physicsScale)
+        {
+            if (OnGround || IsDragging) return;
+
+            VelY += 860f * physicsScale * dt;
+            PosX += VelX * dt;
+            PosY += VelY * dt;
+
+            Rectangle wa = GetCurrentWorkArea();
+            float groundY = wa.Bottom - PropHeight;
+
+            if (PosX < wa.Left + 4)
+            {
+                PosX = wa.Left + 4;
+                VelX = Math.Abs(VelX) * 0.4f;
+            }
+            else if (PosX > wa.Right - PropWidth - 4)
+            {
+                PosX = wa.Right - PropWidth - 4;
+                VelX = -Math.Abs(VelX) * 0.4f;
+            }
+
+            if (PosY >= groundY)
+            {
+                PosY = groundY;
+                VelX = 0f;
+                VelY = 0f;
+                OnGround = true;
+            }
+
+            Render(false);
+        }
+    }
+
+    internal sealed class LaserDotProp : LayeredPropForm
+    {
+        public LaserDotProp(float scale)
+        {
+            RebuildGraphic(scale);
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= NativeMethods.WS_EX_TRANSPARENT;
+                return cp;
+            }
+        }
+
+        public void RebuildGraphic(float scale)
+        {
+            int px = Math.Max(2, (int)Math.Round(2.4f * scale));
+            string[] art = new string[]
+            {
+                "..GGG..",
+                ".GRRRG.",
+                "GRWWWRG",
+                "GRWWWRG",
+                "GRWWWRG",
+                ".GRRRG.",
+                "..GGG.."
+            };
+
+            int size = art.Length * px;
+            using (Bitmap bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                using (SolidBrush bGlow = new SolidBrush(Color.FromArgb(115, 255, 42, 42)))
+                using (SolidBrush bRed = new SolidBrush(Color.FromArgb(235, 255, 58, 58)))
+                using (SolidBrush bCore = new SolidBrush(Color.FromArgb(255, 255, 232, 232)))
+                {
+                    for (int r = 0; r < art.Length; r++)
+                    {
+                        string row = art[r];
+                        for (int c = 0; c < row.Length; c++)
+                        {
+                            char ch = row[c];
+                            if (ch == '.') continue;
+                            Brush b = bGlow;
+                            if (ch == 'R') b = bRed;
+                            else if (ch == 'W') b = bCore;
+                            g.FillRectangle(b, c * px, r * px, px, px);
+                        }
+                    }
+                }
+
+                SetPropBitmap(bmp);
+            }
+        }
+
+        public void MoveToCursor(Point cursorScreen)
+        {
+            PosX = cursorScreen.X - PropWidth * 0.5f;
+            PosY = cursorScreen.Y - PropHeight * 0.5f;
+            Render(false);
+        }
+    }
+
+    internal sealed class ButterflyProp : LayeredPropForm
+    {
+        private float _scale;
+        private float _phase;
+        private float _flapTimer;
+        private bool _wingsOpen = true;
+        private IntPtr _hBmpOpen = IntPtr.Zero;
+        private IntPtr _hBmpClosed = IntPtr.Zero;
+        private int _cachedW;
+        private int _cachedH;
+        private float _targetX;
+        private float _targetY;
+        private float _retargetTimer;
+        private readonly Color _wingColor;
+        private readonly Random _rng = new Random(Guid.NewGuid().GetHashCode());
+
+        public float RemainingSeconds = 26f;
+        public bool IsFlyingAway;
+        public bool IsFirefly { get; private set; }
+
+        public ButterflyProp(float x, float y, Color wingColor, float scale, bool isFirefly = false)
+        {
+            _wingColor = wingColor;
+            _scale = scale;
+            IsFirefly = isFirefly;
+            RemainingSeconds = isFirefly ? 32f : 26f;
+            PosX = x;
+            PosY = y;
+            _targetX = x;
+            _targetY = y;
+            _phase = (float)(_rng.NextDouble() * Math.PI * 2.0);
+            RebuildGraphic(scale);
+        }
+
+        private IntPtr CreateWingHBitmap(bool wingsOpen, float scale, out int width, out int height)
+        {
+            int px = Math.Max(2, (int)Math.Round(2.6f * scale));
+            string[] art = wingsOpen
+                ? new string[]
+                {
+                    ".OO...OO.",
+                    "OXXO.OXXO",
+                    "OXWOOOWXO",
+                    ".OXXBXXO.",
+                    "OXXOBOXXO",
+                    ".OO.B.OO."
+                }
+                : new string[]
+                {
+                    ".........",
+                    "...O.O...",
+                    "..OXBXO..",
+                    "..OXBXO..",
+                    "...OBO...",
+                    "....B...."
+                };
+
+            int cols = art[0].Length;
+            int rows = art.Length;
+            width = cols * px;
+            height = rows * px;
+            using (Bitmap bmp = new Bitmap(width, height, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                using (SolidBrush bOut = new SolidBrush(Color.FromArgb(255, 48, 34, 42)))
+                using (SolidBrush bWing = new SolidBrush(_wingColor))
+                using (SolidBrush bShine = new SolidBrush(Color.FromArgb(255, 255, 248, 210)))
+                using (SolidBrush bBody = new SolidBrush(Color.FromArgb(255, 58, 46, 40)))
+                {
+                    for (int r = 0; r < rows; r++)
+                    {
+                        for (int c = 0; c < cols; c++)
+                        {
+                            char ch = art[r][c];
+                            if (ch == '.') continue;
+                            Brush b = bWing;
+                            if (ch == 'O') b = bOut;
+                            else if (ch == 'W') b = bShine;
+                            else if (ch == 'B') b = bBody;
+                            g.FillRectangle(b, c * px, r * px, px, px);
+                        }
+                    }
+                }
+                using (Bitmap premul = SpriteAtlas.CreatePremultipliedCopy(bmp))
+                {
+                    return premul.GetHbitmap(Color.FromArgb(0));
+                }
+            }
+        }
+
+        private IntPtr CreateFireflyHBitmap(bool brightGlow, float scale, out int width, out int height)
+        {
+            int px = Math.Max(2, (int)Math.Round(2.5f * scale));
+            string[] art = brightGlow
+                ? new string[]
+                {
+                    "..HHHHH..",
+                    ".HHMMMHH.",
+                    "HMMBBBMMH",
+                    "HMBWWBBMH",
+                    "HMBWWCBMH",
+                    "HMMBCCMMH",
+                    ".HHMMMHH.",
+                    "..HHHHH..",
+                    "........."
+                }
+                : new string[]
+                {
+                    ".........",
+                    "..HHHHH..",
+                    ".HHMMMHH.",
+                    ".HMBBBMH.",
+                    ".HMBWCMH.",
+                    ".HMMCMMH.",
+                    "..HHHHH..",
+                    ".........",
+                    "........."
+                };
+
+            int cols = art[0].Length;
+            int rows = art.Length;
+            width = cols * px;
+            height = rows * px;
+            using (Bitmap bmp = new Bitmap(width, height, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                using (SolidBrush bHalo = new SolidBrush(Color.FromArgb(52, 255, 206, 72)))
+                using (SolidBrush bMid = new SolidBrush(Color.FromArgb(138, 255, 218, 86)))
+                using (SolidBrush bBright = new SolidBrush(Color.FromArgb(255, 255, 238, 128)))
+                using (SolidBrush bCore = new SolidBrush(Color.FromArgb(255, 255, 252, 224)))
+                using (SolidBrush bBody = new SolidBrush(Color.FromArgb(220, 68, 52, 40)))
+                {
+                    for (int r = 0; r < rows; r++)
+                    {
+                        for (int c = 0; c < cols; c++)
+                        {
+                            char ch = art[r][c];
+                            if (ch == '.') continue;
+                            Brush b = bBright;
+                            if (ch == 'H') b = bHalo;
+                            else if (ch == 'M') b = bMid;
+                            else if (ch == 'W') b = bCore;
+                            else if (ch == 'C') b = bBody;
+                            g.FillRectangle(b, c * px, r * px, px, px);
+                        }
+                    }
+                }
+                using (Bitmap premul = SpriteAtlas.CreatePremultipliedCopy(bmp))
+                {
+                    return premul.GetHbitmap(Color.FromArgb(0));
+                }
+            }
+        }
+
+        private void DisposeCachedWingBitmaps()
+        {
+            if (_hBmpOpen != IntPtr.Zero)
+            {
+                NativeMethods.DeleteObject(_hBmpOpen);
+                _hBmpOpen = IntPtr.Zero;
+            }
+            if (_hBmpClosed != IntPtr.Zero)
+            {
+                NativeMethods.DeleteObject(_hBmpClosed);
+                _hBmpClosed = IntPtr.Zero;
+            }
+        }
+
+        public void RebuildGraphic(float scale)
+        {
+            _scale = scale;
+            DisposeCachedWingBitmaps();
+            int w, h;
+            if (IsFirefly)
+            {
+                _hBmpOpen = CreateFireflyHBitmap(true, scale, out w, out h);
+                _hBmpClosed = CreateFireflyHBitmap(false, scale, out w, out h);
+            }
+            else
+            {
+                _hBmpOpen = CreateWingHBitmap(true, scale, out w, out h);
+                _hBmpClosed = CreateWingHBitmap(false, scale, out w, out h);
+            }
+            _cachedW = w;
+            _cachedH = h;
+            UseExternalHBitmap(_wingsOpen ? _hBmpOpen : _hBmpClosed, _cachedW, _cachedH);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            DisposeCachedWingBitmaps();
+            base.Dispose(disposing);
+        }
+
+        public void ScareUp(float kickX)
+        {
+            VelX = kickX;
+            VelY = (IsFirefly ? -115f : -165f) * _scale;
+            _retargetTimer = 0.8f;
+        }
+
+        public bool IsOffscreenTop()
+        {
+            Rectangle wa = GetCurrentWorkArea();
+            return PosY + PropHeight < wa.Top - 16;
+        }
+
+        protected override void OnPropClicked()
+        {
+            ScareUp((_rng.Next(2) == 0 ? 1f : -1f) * 140f * _scale);
+        }
+
+        public void StepPhysics(float dt, float physicsScale, float groundY)
+        {
+            if (IsDragging) return;
+
+            _flapTimer += dt;
+            float flapInterval = IsFirefly ? 0.42f : 0.16f;
+            if (_flapTimer >= flapInterval)
+            {
+                _flapTimer = 0f;
+                _wingsOpen = !_wingsOpen;
+                UseExternalHBitmap(_wingsOpen ? _hBmpOpen : _hBmpClosed, _cachedW, _cachedH);
+            }
+
+            _phase += dt * (IsFirefly ? 2.8f : 5.2f);
+            if (IsFirefly)
+            {
+                Alpha = (byte)(215 + Math.Round(40.0 * Math.Sin(_phase * 1.1)));
+            }
+
+            if (IsFlyingAway)
+            {
+                VelY -= 120f * physicsScale * dt;
+                if (VelY < -170f * physicsScale) VelY = -170f * physicsScale;
+                VelX += (float)Math.Sin(_phase) * 45f * physicsScale * dt;
+                PosX += VelX * dt;
+                PosY += VelY * dt;
+                Render(false);
+                return;
+            }
+
+            RemainingSeconds -= dt;
+            if (RemainingSeconds <= 0f)
+            {
+                IsFlyingAway = true;
+                return;
+            }
+
+            Rectangle wa = GetCurrentWorkArea();
+            _retargetTimer -= dt;
+            if (_retargetTimer <= 0f)
+            {
+                _retargetTimer = IsFirefly
+                    ? (2.0f + (float)_rng.NextDouble() * 1.6f)
+                    : (1.4f + (float)_rng.NextDouble() * 1.6f);
+                _targetX = wa.Left + 60f + (float)_rng.NextDouble() * Math.Max(80f, wa.Width - 120f);
+                float minY = Math.Max(wa.Top + 40f, groundY - 220f * physicsScale);
+                float maxY = groundY - 22f * physicsScale;
+                _targetY = minY + (float)_rng.NextDouble() * Math.Max(30f, maxY - minY);
+            }
+
+            float dx = _targetX - PosX;
+            float dy = _targetY - PosY;
+            float maxVx = (IsFirefly ? 85f : 150f) * physicsScale;
+            float maxVy = (IsFirefly ? 70f : 120f) * physicsScale;
+            float bobAmp = (IsFirefly ? 28f : 55f) * physicsScale;
+            VelX += Clamp(dx * 2.2f, -maxVx, maxVx) * dt;
+            VelY += Clamp(dy * 2.2f, -maxVy, maxVy) * dt;
+            VelY += (float)Math.Sin(_phase) * bobAmp * dt;
+
+            float damp = (float)Math.Pow(0.28, dt);
+            VelX *= damp;
+            VelY *= damp;
+
+            PosX = Clamp(PosX + VelX * dt, wa.Left + 16f, wa.Right - PropWidth - 16f);
+            PosY = Clamp(PosY + VelY * dt, wa.Top + 16f, groundY - 10f * physicsScale);
+            Render(false);
+        }
+    }
+
+    internal sealed class SunbeamProp : LayeredPropForm
+    {
+        public float AgeSeconds;
+        public float DurationSeconds = 52f;
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= NativeMethods.WS_EX_TRANSPARENT;
+                return cp;
+            }
+        }
+
+        public SunbeamProp(float x, Rectangle workArea, float scale)
+        {
+            RebuildGraphic(scale);
+            PosX = Clamp(x, workArea.Left + 24, workArea.Right - PropWidth - 24);
+            PosY = workArea.Bottom - PropHeight;
+            Alpha = 1;
+            Render(true);
+        }
+
+        public void RebuildGraphic(float scale)
+        {
+            int px = Math.Max(2, (int)Math.Round(3f * scale));
+            int cols = 28;
+            int rows = 8;
+
+            using (Bitmap bmp = new Bitmap(cols * px, rows * px, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                using (SolidBrush bOuter = new SolidBrush(Color.FromArgb(55, 255, 232, 128)))
+                using (SolidBrush bMid = new SolidBrush(Color.FromArgb(95, 255, 238, 150)))
+                using (SolidBrush bCore = new SolidBrush(Color.FromArgb(130, 255, 248, 196)))
+                {
+                    g.FillRectangle(bOuter, 4 * px, 0, (cols - 8) * px, rows * px);
+                    g.FillRectangle(bMid, 2 * px, 2 * px, (cols - 4) * px, (rows - 2) * px);
+                    g.FillRectangle(bCore, 6 * px, 4 * px, (cols - 12) * px, (rows - 4) * px);
+                }
+                SetPropBitmap(bmp);
+            }
+        }
+
+        public bool StepFade(float dt)
+        {
+            AgeSeconds += dt;
+            if (AgeSeconds >= DurationSeconds) return false;
+
+            float fade = 1f;
+            if (AgeSeconds < 2.5f) fade = AgeSeconds / 2.5f;
+            else if (AgeSeconds > DurationSeconds - 3.0f) fade = (DurationSeconds - AgeSeconds) / 3.0f;
+
+            byte targetAlpha = (byte)Math.Max(1, Math.Min(255, (int)Math.Round(215f * fade)));
+            Alpha = targetAlpha;
+            return true;
+        }
+    }
+
+    internal sealed class UmbrellaProp : LayeredPropForm
+    {
+        public event Action UmbrellaClicked;
+        public event Action UmbrellaMoved;
+
+        public bool IsAutoRain;
+
+        public UmbrellaProp(float x, Rectangle workArea, float scale)
+        {
+            RebuildGraphic(scale);
+            PosX = Clamp(x, workArea.Left + 8, workArea.Right - PropWidth - 8);
+            PosY = workArea.Bottom - PropHeight;
+            Render(true);
+        }
+
+        public void RebuildGraphic(float scale)
+        {
+            string[] art = new string[]
+            {
+                "............OO............",
+                "...........OLLO...........",
+                "........OOOXLLXOOO........",
+                "......OOXXLLWWLLXXOO......",
+                "....OOXXXWWWWWXXXXXOO.....",
+                "...OXXXXWWWWWWXXXXXXXO....",
+                "..OXXXXWWWWWWWWXXXXXXXO...",
+                ".OXXXXWWWWWWWWWWXXXXXXXO..",
+                ".OXXDDWWWWWWWWWWDDXXXXXDO.",
+                "OODDDDOOWWWWWWOODDDDOODDDO",
+                ".OOOOO..OOOOOO..OOOO..OOO.",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "............PP............",
+                "...........OHHO...........",
+                "..........OH..HO..........",
+                "...........OOOO..........."
+            };
+
+            int cols = art[0].Length;
+            int rows = art.Length;
+            int px = Math.Max(3, (int)Math.Round(5.4f * scale));
+
+            using (Bitmap bmp = new Bitmap(cols * px, rows * px, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                using (SolidBrush bOut = new SolidBrush(Color.FromArgb(255, 58, 36, 30)))
+                using (SolidBrush bMain = new SolidBrush(Color.FromArgb(255, 224, 62, 54)))
+                using (SolidBrush bLight = new SolidBrush(Color.FromArgb(255, 250, 118, 96)))
+                using (SolidBrush bDark = new SolidBrush(Color.FromArgb(255, 174, 38, 34)))
+                using (SolidBrush bStripe = new SolidBrush(Color.FromArgb(255, 255, 240, 206)))
+                using (SolidBrush bPole = new SolidBrush(Color.FromArgb(255, 138, 92, 56)))
+                using (SolidBrush bHandle = new SolidBrush(Color.FromArgb(255, 186, 128, 76)))
+                {
+                    for (int r = 0; r < rows; r++)
+                    {
+                        string line = art[r];
+                        for (int c = 0; c < cols; c++)
+                        {
+                            char ch = line[c];
+                            if (ch == '.') continue;
+                            Brush b = bMain;
+                            if (ch == 'O') b = bOut;
+                            else if (ch == 'L') b = bLight;
+                            else if (ch == 'D') b = bDark;
+                            else if (ch == 'W') b = bStripe;
+                            else if (ch == 'P') b = bPole;
+                            else if (ch == 'H') b = bHandle;
+                            g.FillRectangle(b, c * px, r * px, px, px);
+                        }
+                    }
+                }
+
+                SetPropBitmap(bmp);
+            }
+        }
+
+        protected override void OnPropClicked()
+        {
+            if (UmbrellaClicked != null)
+            {
+                UmbrellaClicked();
+            }
+        }
+
+        protected override void OnDragReleased()
+        {
+            SnapToTaskbar();
+            if (UmbrellaMoved != null)
+            {
+                UmbrellaMoved();
+            }
+        }
+
+        public void SnapToTaskbar()
+        {
+            Rectangle wa = GetCurrentWorkArea();
+            PosX = Clamp(PosX, wa.Left + 8, wa.Right - PropWidth - 8);
+            PosY = wa.Bottom - PropHeight;
+            Render(true);
+        }
+    }
+
+    internal sealed class WaterBowlProp : LayeredPropForm
+    {
+        private float _scale;
+        public int WaterLevel { get; private set; }
+        public event Action BowlRefilled;
+
+        public WaterBowlProp(float x, Rectangle workArea, float scale)
+        {
+            _scale = scale;
+            WaterLevel = 4;
+            RebuildGraphic(scale);
+
+            PosX = Clamp(x, workArea.Left + 20, workArea.Right - PropWidth - 20);
+            PosY = workArea.Bottom - PropHeight;
+            Render(true);
+        }
+
+        public void Refill()
+        {
+            WaterLevel = 4;
+            RebuildGraphic(_scale);
+            if (BowlRefilled != null)
+            {
+                BowlRefilled();
+            }
+        }
+
+        public bool TakeSip()
+        {
+            if (WaterLevel <= 0) return false;
+            WaterLevel--;
+            RebuildGraphic(_scale);
+            return true;
+        }
+
+        public void RebuildGraphic(float scale)
+        {
+            _scale = scale;
+            int px = Math.Max(2, (int)Math.Round(3f * scale));
+            int cols = 16;
+            int rows = 9;
+
+            using (Bitmap bmp = new Bitmap(cols * px, rows * px, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                string waterRow1 = "................";
+                string waterRow2 = "................";
+                if (WaterLevel >= 4)
+                {
+                    waterRow1 = "..OOWWWAAAWWOO..";
+                    waterRow2 = ".OOAAWWAAAAAADO.";
+                }
+                else if (WaterLevel == 3)
+                {
+                    waterRow1 = "................";
+                    waterRow2 = "..OOAWWAAAADOO..";
+                }
+                else if (WaterLevel == 2)
+                {
+                    waterRow1 = "................";
+                    waterRow2 = "...OOAAWAADOO...";
+                }
+                else if (WaterLevel == 1)
+                {
+                    waterRow1 = "................";
+                    waterRow2 = "....OOAADDOO....";
+                }
+
+                string[] art = new string[]
+                {
+                    waterRow1,
+                    waterRow2,
+                    "..OOOOOOOOOOOO..",
+                    ".OOSSSSSSSSSSOO.",
+                    "OOBBBBBBBBBBBBOO",
+                    "OBBBBBBBBBBBBBDO",
+                    "OBBBBBBBBBBBBBDO",
+                    "OBBBBBBBBBBBBBDO",
+                    ".OOOOOOOOOOOOOO."
+                };
+
+                using (SolidBrush bOut = new SolidBrush(Color.FromArgb(255, 28, 42, 64)))
+                using (SolidBrush bBowl = new SolidBrush(Color.FromArgb(255, 64, 134, 204)))
+                using (SolidBrush bBowlDark = new SolidBrush(Color.FromArgb(255, 42, 96, 162)))
+                using (SolidBrush bShine = new SolidBrush(Color.FromArgb(255, 136, 198, 246)))
+                using (SolidBrush bWater = new SolidBrush(Color.FromArgb(255, 86, 206, 255)))
+                using (SolidBrush bWaterShine = new SolidBrush(Color.FromArgb(255, 212, 248, 255)))
+                using (SolidBrush bWaterDark = new SolidBrush(Color.FromArgb(255, 48, 162, 224)))
+                {
+                    for (int r = 0; r < rows; r++)
+                    {
+                        for (int c = 0; c < cols; c++)
+                        {
+                            char ch = art[r][c];
+                            if (ch == '.') continue;
+                            Brush b = bBowl;
+                            if (ch == 'O') b = bOut;
+                            else if (ch == 'S') b = bShine;
+                            else if (ch == 'D') b = (r < 2 ? bWaterDark : bBowlDark);
+                            else if (ch == 'A') b = bWater;
+                            else if (ch == 'W') b = bWaterShine;
+                            g.FillRectangle(b, c * px, r * px, px, px);
+                        }
+                    }
+                }
+
+                SetPropBitmap(bmp);
+            }
+        }
+
+        protected override void OnPropClicked()
+        {
+            Refill();
+        }
+
+        protected override void OnDragReleased()
+        {
+            SnapToTaskbar();
+        }
+
+        public void SnapToTaskbar()
+        {
+            Rectangle wa = GetCurrentWorkArea();
+            PosX = Clamp(PosX, wa.Left + 8, wa.Right - PropWidth - 8);
+            PosY = wa.Bottom - PropHeight;
+            Render(true);
+        }
+    }
+
+    internal sealed class TreasureProp : LayeredPropForm
+    {
+        public const float MaxIdleSeconds = 180f;
+        public TreasureKind Kind { get; private set; }
+        public bool OnGround { get; private set; }
+        public bool IsCarried;
+        public float UntouchedSeconds;
+
+        public TreasureProp(TreasureKind kind, float x, float y, float scale)
+        {
+            Kind = kind;
+            PosX = x;
+            PosY = y;
+            OnGround = false;
+            RebuildGraphic(scale);
+        }
+
+        public void RebuildGraphic(float scale)
+        {
+            int px = Math.Max(2, (int)Math.Round(2.6f * scale));
+            string[] art;
+            if (Kind == TreasureKind.GoldenBone)
+            {
+                art = new string[]
+                {
+                    ".OO........OO.",
+                    "OLLO......OLLO",
+                    "OLGOOOOOOOOGDO",
+                    ".OOGGGGGGGGDO.",
+                    "OLLO......OLLO",
+                    ".OO........OO."
+                };
+            }
+            else if (Kind == TreasureKind.Sock)
+            {
+                art = new string[]
+                {
+                    "..OOOOOO...",
+                    ".OSSSSSSO..",
+                    ".OCCCCCCOO.",
+                    ".ORRRRRRRO.",
+                    ".OCCCCCCRO.",
+                    ".ORRRRRRRRO",
+                    ".OORRRRRRRO",
+                    "...OOOOOOO."
+                };
+            }
+            else
+            {
+                art = new string[]
+                {
+                    "....OO....",
+                    "...OLLO...",
+                    ".OOLLLLO..",
+                    "OLLOOOOLLO",
+                    "OOOOOOODDO",
+                    ".OODDDDDO.",
+                    "...OODO...",
+                    "....OO...."
+                };
+            }
+
+            int rows = art.Length;
+            int cols = art[0].Length;
+            using (Bitmap bmp = new Bitmap(cols * px, rows * px, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                using (SolidBrush bOut = new SolidBrush(Color.FromArgb(255, 58, 36, 22)))
+                using (SolidBrush bGold = new SolidBrush(Color.FromArgb(255, 246, 196, 48)))
+                using (SolidBrush bGoldLight = new SolidBrush(Color.FromArgb(255, 255, 242, 152)))
+                using (SolidBrush bGoldDark = new SolidBrush(Color.FromArgb(255, 194, 134, 24)))
+                using (SolidBrush bRed = new SolidBrush(Color.FromArgb(255, 226, 86, 78)))
+                using (SolidBrush bCream = new SolidBrush(Color.FromArgb(255, 248, 238, 214)))
+                using (SolidBrush bLeaf = new SolidBrush(Color.FromArgb(255, 228, 114, 38)))
+                using (SolidBrush bLeafLight = new SolidBrush(Color.FromArgb(255, 248, 178, 52)))
+                using (SolidBrush bLeafDark = new SolidBrush(Color.FromArgb(255, 166, 68, 22)))
+                {
+                    for (int r = 0; r < rows; r++)
+                    {
+                        for (int c = 0; c < cols; c++)
+                        {
+                            char ch = art[r][c];
+                            if (ch == '.') continue;
+                            Brush b = bOut;
+                            if (ch == 'G') b = bGold;
+                            else if (ch == 'L') b = (Kind == TreasureKind.AutumnLeaf ? bLeafLight : bGoldLight);
+                            else if (ch == 'D') b = (Kind == TreasureKind.AutumnLeaf ? bLeafDark : bGoldDark);
+                            else if (ch == 'R') b = bRed;
+                            else if (ch == 'C') b = bCream;
+                            else if (ch == 'S') b = bLeafLight;
+                            else if (ch == 'O') b = (Kind == TreasureKind.AutumnLeaf && r > 2 && r < 5 && c > 1 && c < 7 ? bLeaf : bOut);
+                            g.FillRectangle(b, c * px, r * px, px, px);
+                        }
+                    }
+                }
+
+                SetPropBitmap(bmp);
+            }
+
+            if (OnGround && !IsCarried)
+            {
+                Rectangle wa = GetCurrentWorkArea();
+                PosX = Clamp(PosX, wa.Left + 4, wa.Right - PropWidth - 4);
+                PosY = wa.Bottom - PropHeight;
+                Render(true);
+            }
+        }
+
+        protected override void OnDragStarted()
+        {
+            IsCarried = false;
+            UntouchedSeconds = 0f;
+            Alpha = 255;
+        }
+
+        protected override void OnDragReleased()
+        {
+            OnGround = false;
+            UntouchedSeconds = 0f;
+        }
+
+        public void DropAt(float vx, float vy)
+        {
+            IsCarried = false;
+            OnGround = false;
+            VelX = vx;
+            VelY = vy;
+            UntouchedSeconds = 0f;
+        }
+
+        public void StepPhysics(float dt, float physicsScale)
+        {
+            if (IsCarried || IsDragging) return;
+            UntouchedSeconds += dt;
+            if (OnGround) return;
+
+            VelY += 860f * physicsScale * dt;
+            PosX += VelX * dt;
+            PosY += VelY * dt;
+
+            Rectangle wa = GetCurrentWorkArea();
+            float groundY = wa.Bottom - PropHeight;
+
+            if (PosX < wa.Left + 4)
+            {
+                PosX = wa.Left + 4;
+                VelX = Math.Abs(VelX) * 0.4f;
+            }
+            else if (PosX > wa.Right - PropWidth - 4)
+            {
+                PosX = wa.Right - PropWidth - 4;
+                VelX = -Math.Abs(VelX) * 0.4f;
+            }
+
+            if (PosY >= groundY)
+            {
+                PosY = groundY;
+                VelX = 0f;
+                VelY = 0f;
+                OnGround = true;
+            }
+
+            Render(false);
+        }
+    }
+
+    internal sealed class TugRopeProp : LayeredPropForm
+    {
+        public bool IsUserGrabbing { get { return MouseDownState; } }
+        public event Action GrabStarted;
+        public event Action GrabReleased;
+
+        protected override bool SuppressDefaultDrag { get { return true; } }
+
+        public TugRopeProp(float x, float y, float scale)
+        {
+            PosX = x;
+            PosY = y;
+            RebuildGraphic(scale);
+        }
+
+        protected override void OnGrabStarted()
+        {
+            if (GrabStarted != null) GrabStarted();
+        }
+
+        protected override void OnGrabReleased()
+        {
+            if (GrabReleased != null) GrabReleased();
+        }
+
+        public void SetPosition(float x, float y)
+        {
+            PosX = x;
+            PosY = y;
+            Render(false);
+        }
+
+        public void RebuildGraphic(float scale)
+        {
+            string[] art = new string[]
+            {
+                "..OO............OO..",
+                ".OYYO..OOOOOO..OYYO.",
+                "OYKKOOOOOOOOOOOOYYKO",
+                "OWKCRBCRBCRBCRBCKWKO",
+                "OYKKOOOOOOOOOOOOYYKO",
+                ".OYYO..OOOOOO..OYYO.",
+                "..OO............OO.."
+            };
+
+            int cols = art[0].Length;
+            int rows = art.Length;
+            int px = Math.Max(2, (int)Math.Round(2.1f * scale));
+
+            using (Bitmap bmp = new Bitmap(cols * px, rows * px, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+
+                using (SolidBrush bOut = new SolidBrush(Color.FromArgb(255, 58, 38, 30)))
+                using (SolidBrush bKnot = new SolidBrush(Color.FromArgb(255, 240, 224, 192)))
+                using (SolidBrush bKnotShade = new SolidBrush(Color.FromArgb(255, 206, 184, 146)))
+                using (SolidBrush bWhite = new SolidBrush(Color.FromArgb(255, 255, 250, 240)))
+                using (SolidBrush bCream = new SolidBrush(Color.FromArgb(255, 248, 238, 214)))
+                using (SolidBrush bRed = new SolidBrush(Color.FromArgb(255, 224, 72, 68)))
+                using (SolidBrush bBlue = new SolidBrush(Color.FromArgb(255, 68, 142, 218)))
+                {
+                    for (int r = 0; r < rows; r++)
+                    {
+                        string line = art[r];
+                        for (int c = 0; c < cols; c++)
+                        {
+                            char ch = line[c];
+                            if (ch == '.') continue;
+                            Brush b = bCream;
+                            if (ch == 'O') b = bOut;
+                            else if (ch == 'Y') b = bKnot;
+                            else if (ch == 'K') b = bKnotShade;
+                            else if (ch == 'W') b = bWhite;
+                            else if (ch == 'R') b = bRed;
+                            else if (ch == 'B') b = bBlue;
+                            g.FillRectangle(b, c * px, r * px, px, px);
+                        }
+                    }
+                }
+
+                SetPropBitmap(bmp);
+            }
+        }
+    }
+}

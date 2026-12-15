@@ -1,0 +1,25 @@
+name: Build macOS DMG
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build MiniFilip.dmg
+        run: bash macos/build_macos.sh
+
+      - name: Upload MiniFilip.dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiniFilip-macOS
+          path: macos/dist/MiniFilip.dmg
+          if-no-files-found: error

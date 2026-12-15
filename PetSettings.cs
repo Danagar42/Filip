@@ -1,0 +1,388 @@
+﻿using System;
+using System.Globalization;
+using System.IO;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace FrenchiePet
+{
+    internal enum PetState
+    {
+        Idle = 0,
+        Walk = 1,
+        Run = 2,
+        Sit = 3,
+        Sleep = 4,
+        Jump = 5,
+        Play = 6,
+        Stretch = 7,
+        Dragging = 8,
+        Falling = 9,
+        Eating = 10,
+        CleaningCrumbs = 11,
+        GoingToBed = 12,
+        Fetching = 13,
+        Peeking = 14,
+        WaitingForFood = 15,
+        CuriousCursor = 16,
+        Greeting = 17,
+        Dizzy = 18,
+        Panting = 19,
+        LaserChase = 20,
+        Zoomies = 21,
+        ButterflyHunt = 22,
+        RainShelter = 23,
+        TypingRest = 24,
+        Digging = 25,
+        Drinking = 26,
+        CarryingTreasure = 27,
+        Sniffing = 28,
+        TugOfWar = 29,
+        WindowHideSeek = 30
+    }
+
+    internal enum LaserPhase
+    {
+        Chasing,
+        Pouncing,
+        Missed
+    }
+
+    internal enum FetchPhase
+    {
+        ChasingToy,
+        ReturningToCursor
+    }
+
+    internal enum PeekPhase
+    {
+        SlidingIn,
+        Holding,
+        SlidingOut
+    }
+
+    internal enum TugPhase
+    {
+        ApproachingCursor,
+        Inviting,
+        Tugging,
+        VictoryHop
+    }
+
+    internal enum HideSeekPhase
+    {
+        SlidingOut,
+        Hiding,
+        Retreating
+    }
+
+    [DataContract]
+    internal sealed class PetSettings
+    {
+        private const string LegacyRegPath = @"Software\FrenchiePet";
+        private const string RunRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string StartupValueName = "FrenchieDesktopPet";
+
+        [DataMember] public float SizeMultiplier = 1.0f;
+        [DataMember] public bool SitOnWindows = true;
+        [DataMember] public bool ShowBed = true;
+        [DataMember] public bool ShowFoodBowl = true;
+        [DataMember] public bool ShowWaterBowl = true;
+        [DataMember] public bool PauseInFullscreen = true;
+        [DataMember] public bool PeekFromEdge = true;
+        [DataMember] public bool AutonomousLife = true;
+        [DataMember] public bool HotDayMode = false;
+        [DataMember] public bool AutoWeather = true;
+        [DataMember] public bool DesktopReactions = true;
+        [DataMember] public bool BreakReminders = true;
+        [DataMember] public bool ShowThoughtBubbles = true;
+        [DataMember] public bool HasWeatherCoords = false;
+        [DataMember] public double WeatherLat = 0.0;
+        [DataMember] public double WeatherLon = 0.0;
+        [DataMember] public string WeatherCity = "";
+        [DataMember] public int SavedBedX = int.MinValue;
+        [DataMember] public int SavedBowlX = int.MinValue;
+        [DataMember] public int SavedWaterBowlX = int.MinValue;
+
+        // Persisted Tamagotchi needs/progress
+        [DataMember] public float Energy = 82f;
+        [DataMember] public float Hunger = 22f;
+        [DataMember] public float Loneliness = 18f;
+        [DataMember] public string LastSeenUtc = "";
+        [DataMember] public string FirstMetUtc = "";
+        [DataMember] public int PetsCount = 0;
+        [DataMember] public int MealsFed = 0;
+        [DataMember] public int ToysPlayed = 0;
+        [DataMember] public bool WelcomeShown = false;
+
+        public PetSettings()
+        {
+            SetDefaults();
+        }
+
+        private void SetDefaults()
+        {
+            SizeMultiplier = 1.0f;
+            SitOnWindows = true;
+            ShowBed = true;
+            ShowFoodBowl = true;
+            ShowWaterBowl = true;
+            PauseInFullscreen = true;
+            PeekFromEdge = true;
+            AutonomousLife = true;
+            HotDayMode = false;
+            AutoWeather = true;
+            DesktopReactions = true;
+            BreakReminders = true;
+            ShowThoughtBubbles = true;
+            HasWeatherCoords = false;
+            WeatherLat = 0.0;
+            WeatherLon = 0.0;
+            WeatherCity = "";
+            SavedBedX = int.MinValue;
+            SavedBowlX = int.MinValue;
+            SavedWaterBowlX = int.MinValue;
+            Energy = 82f;
+            Hunger = 22f;
+            Loneliness = 18f;
+            if (LastSeenUtc == null) LastSeenUtc = "";
+            if (FirstMetUtc == null) FirstMetUtc = "";
+            PetsCount = 0;
+            MealsFed = 0;
+            ToysPlayed = 0;
+            WelcomeShown = false;
+        }
+
+        [OnDeserializing]
+        private void OnDeserializing(StreamingContext context)
+        {
+            SetDefaults();
+        }
+
+        [OnDeserialized]
+        private void OnDeserialized(StreamingContext context)
+        {
+            ClampValues();
+        }
+
+        public static string GetSettingsFilePath()
+        {
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            return Path.Combine(Path.Combine(appData, "FrenchiePet"), "settings.json");
+        }
+
+        public static PetSettings Load()
+        {
+            return LoadFromFile(GetSettingsFilePath(), true);
+        }
+
+        public static PetSettings LoadFromFile(string path, bool fallbackToRegistry)
+        {
+            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            {
+                try
+                {
+                    byte[] bytes = File.ReadAllBytes(path);
+                    using (MemoryStream ms = new MemoryStream(bytes))
+                    {
+                        DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(PetSettings));
+                        PetSettings loaded = ser.ReadObject(ms) as PetSettings;
+                        if (loaded != null)
+                        {
+                            loaded.ClampValues();
+                            return loaded;
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            PetSettings s = new PetSettings();
+            if (fallbackToRegistry)
+            {
+                s.TryLoadFromLegacyRegistry();
+            }
+            s.ClampValues();
+            return s;
+        }
+
+        public void Save()
+        {
+            SaveToFile(GetSettingsFilePath());
+        }
+
+        public void SaveToFile(string path)
+        {
+            try
+            {
+                ClampValues();
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+                using (MemoryStream ms = new MemoryStream())
+                {
+                    DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(PetSettings));
+                    ser.WriteObject(ms, this);
+                    byte[] data = ms.ToArray();
+                    string tmpPath = path + ".tmp";
+                    File.WriteAllBytes(tmpPath, data);
+                    if (File.Exists(path))
+                    {
+                        File.Replace(tmpPath, path, null);
+                    }
+                    else
+                    {
+                        File.Move(tmpPath, path);
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void ClampValues()
+        {
+            if (SizeMultiplier < 0.9f || SizeMultiplier > 2.1f) SizeMultiplier = 1.0f;
+            Energy = ClampRange(Energy, 0f, 100f);
+            Hunger = ClampRange(Hunger, 0f, 100f);
+            Loneliness = ClampRange(Loneliness, 0f, 100f);
+            if (PetsCount < 0) PetsCount = 0;
+            if (MealsFed < 0) MealsFed = 0;
+            if (ToysPlayed < 0) ToysPlayed = 0;
+            if (FirstMetUtc == null) FirstMetUtc = "";
+            if (LastSeenUtc == null) LastSeenUtc = "";
+            if (WeatherCity == null) WeatherCity = "";
+            if (double.IsNaN(WeatherLat) || double.IsInfinity(WeatherLat) || WeatherLat < -90.0 || WeatherLat > 90.0
+                || double.IsNaN(WeatherLon) || double.IsInfinity(WeatherLon) || WeatherLon < -180.0 || WeatherLon > 180.0)
+            {
+                HasWeatherCoords = false;
+                WeatherLat = 0.0;
+                WeatherLon = 0.0;
+            }
+        }
+
+        public int GetDaysTogether()
+        {
+            if (string.IsNullOrEmpty(FirstMetUtc)) return 1;
+            DateTime firstMet;
+            if (DateTime.TryParse(FirstMetUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out firstMet))
+            {
+                int days = (int)Math.Floor((DateTime.UtcNow - firstMet.ToUniversalTime()).TotalDays) + 1;
+                return days < 1 ? 1 : days;
+            }
+            return 1;
+        }
+
+        public float GetBondLevel()
+        {
+            int days = GetDaysTogether();
+            float dayScore = Math.Min(1.0f, (days - 1) / 14.0f);
+            float interactionScore = Math.Min(1.0f, (PetsCount + MealsFed * 2 + ToysPlayed * 2) / 60.0f);
+            return ClampRange(dayScore * 0.45f + interactionScore * 0.55f, 0f, 1f);
+        }
+
+        public string GetBondStageText()
+        {
+            float b = GetBondLevel();
+            if (b < 0.30f) return Strings.BondNew;
+            if (b < 0.70f) return Strings.BondFriend;
+            return Strings.BondBest;
+        }
+
+        private static float ClampRange(float v, float min, float max)
+        {
+            if (float.IsNaN(v) || float.IsInfinity(v)) return (min + max) * 0.5f;
+            if (v < min) return min;
+            if (v > max) return max;
+            return v;
+        }
+
+        private void TryLoadFromLegacyRegistry()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(LegacyRegPath, false))
+                {
+                    if (key == null) return;
+                    string sz = key.GetValue("SizeMultiplier", "1.0") as string;
+                    float parsedSize;
+                    if (sz != null && float.TryParse(sz, NumberStyles.Float, CultureInfo.InvariantCulture, out parsedSize))
+                    {
+                        if (parsedSize >= 0.9f && parsedSize <= 2.1f)
+                        {
+                            SizeMultiplier = parsedSize;
+                        }
+                    }
+                    SitOnWindows = Convert.ToInt32(key.GetValue("SitOnWindows", 1)) != 0;
+                    ShowBed = Convert.ToInt32(key.GetValue("ShowBed", 1)) != 0;
+                    ShowFoodBowl = Convert.ToInt32(key.GetValue("ShowFoodBowl", 1)) != 0;
+                    PauseInFullscreen = Convert.ToInt32(key.GetValue("PauseInFullscreen", 1)) != 0;
+                    PeekFromEdge = Convert.ToInt32(key.GetValue("PeekFromEdge", 1)) != 0;
+                    AutonomousLife = Convert.ToInt32(key.GetValue("AutonomousLife", 1)) != 0;
+                    HotDayMode = Convert.ToInt32(key.GetValue("HotDayMode", 0)) != 0;
+
+                    object bedX = key.GetValue("SavedBedX", null);
+                    if (bedX != null) SavedBedX = Convert.ToInt32(bedX);
+
+                    object bowlX = key.GetValue("SavedBowlX", null);
+                    if (bowlX != null) SavedBowlX = Convert.ToInt32(bowlX);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        public static bool IsStartupEnabled()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunRegPath, false))
+                {
+                    if (key != null)
+                    {
+                        string val = key.GetValue(StartupValueName, null) as string;
+                        if (string.IsNullOrEmpty(val)) return false;
+                        string normalizedVal = val.Trim().Trim('"');
+                        return string.Equals(normalizedVal, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
+        public static void SetStartupEnabled(bool enabled)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunRegPath))
+                {
+                    if (key == null) return;
+                    if (enabled)
+                    {
+                        string exePath = Application.ExecutablePath;
+                        key.SetValue(StartupValueName, "\"" + exePath + "\"", RegistryValueKind.String);
+                    }
+                    else
+                    {
+                        key.DeleteValue(StartupValueName, false);
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+}

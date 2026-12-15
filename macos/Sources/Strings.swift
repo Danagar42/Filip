@@ -1,0 +1,156 @@
+import Foundation
+
+enum Strings {
+    private static let englishKey = "MiniFilip.UseEnglish"
+
+    static var useEnglish: Bool {
+        get { UserDefaults.standard.bool(forKey: englishKey) }
+        set { UserDefaults.standard.set(newValue, forKey: englishKey) }
+    }
+
+    static var petName: String { useEnglish ? "Mini Filip" : "Міні Філіп" }
+
+    static var menuQuietSleep: String {
+        useEnglish ? "Do Not Disturb (Sleep in Bed)" : "Не заважати (спати в лежанці)"
+    }
+
+    static var menuWakeUp: String {
+        useEnglish ? "Wake Up Mini Filip (Exit Quiet Mode)" : "Розбудити Міні Філіпа (вийти з тихого режиму)"
+    }
+
+    static var menuChaseCursor: String {
+        useEnglish ? "Chase Cursor" : "Бігати за курсором"
+    }
+
+    static var menuBedToysFood: String {
+        useEnglish ? "Bed, Toys & Food" : "Лежанка, іграшки та їжа"
+    }
+
+    static var menuOrangeBed: String {
+        useEnglish ? "Orange Dog Bed" : "Помаранчева лежанка"
+    }
+
+    static var menuFoodBowl: String {
+        useEnglish ? "Food Bowl" : "Миска з кормом"
+    }
+
+    static var menuWaterBowl: String {
+        useEnglish ? "Water Bowl" : "Миска з водою"
+    }
+
+    static var menuFeedNow: String {
+        useEnglish ? "Feed Now" : "Погодувати зараз"
+    }
+
+    static var menuThrowBall: String {
+        useEnglish ? "Throw Tennis Ball (Fetch)" : "Кинути тенісний м'ячик (апорт)"
+    }
+
+    static var menuThrowBone: String {
+        useEnglish ? "Throw Pixel Bone (Fetch)" : "Кинути кісточку (апорт)"
+    }
+
+    static var menuSpawnButterfly: String {
+        useEnglish ? "Spawn Butterfly" : "Запустити метелика"
+    }
+
+    static var menuSpawnFirefly: String {
+        useEnglish ? "Spawn Firefly" : "Запустити світлячка"
+    }
+
+    static var menuLaserPointer: String {
+        useEnglish ? "Laser Pointer (Esc to stop)" : "Лазерна указка (Esc — вимк.)"
+    }
+
+    static var menuClearToys: String {
+        useEnglish ? "Clear All Toys" : "Прибрати всі іграшки"
+    }
+
+    static var menuTriggerAction: String {
+        useEnglish ? "Trigger Action" : "Зробити дію"
+    }
+
+    static var actionWalk: String { useEnglish ? "Walk" : "Погуляти" }
+    static var actionSit: String { useEnglish ? "Sit" : "Посидіти" }
+    static var actionSleep: String { useEnglish ? "Sleep (In Bed)" : "Поспати (в лежанці)" }
+    static var actionPlay: String { useEnglish ? "Play" : "Погратися" }
+    static var actionStretch: String { useEnglish ? "Stretch" : "Потягнутися" }
+    static var actionJump: String { useEnglish ? "Jump" : "Стрибнути" }
+    static var actionZoomies: String { useEnglish ? "Zoomies!" : "Зуміс (тигидик!)" }
+    static var actionDig: String { useEnglish ? "Dig" : "Покопати" }
+    static var actionSniff: String { useEnglish ? "Sniff" : "Понюхати" }
+    static var actionPant: String { useEnglish ? "Pant (Hot Day)" : "Хекати (спека)" }
+    static var actionDizzy: String { useEnglish ? "Dizzy" : "Запаморочення" }
+
+    static var menuSize: String { useEnglish ? "Size" : "Розмір" }
+    static var menuSettings: String { useEnglish ? "Settings" : "Налаштування" }
+
+    static var optAutonomousLife: String {
+        useEnglish ? "Autonomous Life (Toys, Food, Curiosity)" : "Самостійне життя (іграшки, їжа, цікавість)"
+    }
+
+    static var optHotDay: String {
+        useEnglish ? "Hot Day Mode (Heat & Panting)" : "Режим спеки (втома та задишка)"
+    }
+
+    static var optThoughtBubbles: String {
+        useEnglish ? "Thought Bubbles (Wants)" : "Хмарки думок (чого хоче)"
+    }
+
+    static var optLanguage: String {
+        useEnglish ? "Мова: Українська" : "Language: English"
+    }
+
+    static var menuHowToPlay: String {
+        useEnglish ? "How to Play with Mini Filip..." : "Як гратися з Міні Філіпом..."
+    }
+
+    static var menuExit: String { useEnglish ? "Quit" : "Вихід" }
+
+    static var tagHungry: String { useEnglish ? "hungry" : "голодний" }
+    static var tagPeckish: String { useEnglish ? "peckish" : "перекусив би" }
+    static var tagFull: String { useEnglish ? "full" : "ситий" }
+
+    static var tagSleepy: String { useEnglish ? "sleepy" : "сонний" }
+    static var tagCalm: String { useEnglish ? "calm" : "спокійний" }
+    static var tagEnergetic: String { useEnglish ? "energetic" : "бадьорий" }
+
+    static var tagLonely: String { useEnglish ? "lonely" : "сумує" }
+    static var tagContent: String { useEnglish ? "content" : "задоволений" }
+
+    static var bondNew: String { useEnglish ? "getting to know you" : "знайомиться" }
+    static var bondFriend: String { useEnglish ? "good friends" : "подружилися" }
+    static var bondBest: String { useEnglish ? "best friends" : "найкращий друг" }
+
+    static func formatMenuStatus(hunger: String, energy: String, social: String) -> String {
+        "\(petName): \(hunger) • \(energy) • \(social)"
+    }
+
+    static func formatBondStatus(bondLabel: String) -> String {
+        useEnglish ? "Bond: \(bondLabel)" : "Дружба: \(bondLabel)"
+    }
+
+    static var helpTitle: String {
+        useEnglish ? "How to Play with Mini Filip" : "Як гратися з Міні Філіпом"
+    }
+
+    static var helpBody: String {
+        if useEnglish {
+            return """
+            • Click Filip to pet him and increase his happiness.
+            • Double-click him to make him jump with joy.
+            • Drag him anywhere on your screen (and shake gently to make him dizzy!).
+            • Right-click Filip or use the menu bar icon to throw a ball/bone, spawn a butterfly or firefly, or turn on the laser pointer (press Esc to stop).
+            • Enable Orange Bed, Food Bowl, and Water Bowl so he can eat, drink, and nap on his own.
+            """
+        } else {
+            return """
+            • Натисніть на Філіпа, щоб погладити його та підняти настрій.
+            • Подвійний клік — радісний стрибок із сердечками.
+            • Перетягніть його мишкою в будь-яке місце екрана (а якщо швидко потрусити — у нього запаморочиться голова!).
+            • Правий клік по Філіпу або іконка у верхній панелі: кинути м'ячик чи кісточку, запустити метелика або увімкнути лазерну указку (Esc — вимкнути).
+            • Увімкніть лежанку та миски з кормом і водою, щоб він сам їв, пив і відпочивав.
+            """
+        }
+    }
+}

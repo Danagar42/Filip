@@ -1,0 +1,657 @@
+using System;
+using System.IO;
+
+namespace FrenchiePet.Tests
+{
+    internal static class PetTests
+    {
+        private static int _passed;
+        private static int _failed;
+
+        private static int Main()
+        {
+            TestBallisticJumpReachable();
+            TestBallisticJumpTooFarReturnsFalse();
+            TestPickNextStateDeterministicWithSeed();
+            TestPickNextStateLowEnergyAvoidsRunAndJump();
+            TestPickNextStateSleepWakesToStretchOrIdle();
+            TestAnimationManifestRoundTrip();
+            TestPetSettingsJsonRoundTripAndClamping();
+            TestPetSettingsPartialLegacyJsonPreservesDefaults();
+            TestPetNeedsOfflineTimeAndZoomies();
+            TestBondLevelAndLateNightBehavior();
+            TestDayPeriodAndCycleBehavior();
+            TestWeatherParsingAndClassification();
+            TestDesktopEventMonitorLogic();
+            TestPetSettingsNewFieldsRoundTripAndLegacy();
+            TestSnowWeatherWaterAndBreakReminders();
+            TestAuditGuardsAndPolish();
+            TestThoughtBubbleDesireAndSettings();
+            TestHorizontalScreenWrap();
+            TestTugOfWarAndWindowHideSeek();
+            TestNightFireflies();
+
+            Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
+            return _failed == 0 ? 0 : 1;
+        }
+
+        private static void Assert(bool condition, string name)
+        {
+            if (condition)
+            {
+                _passed++;
+            }
+            else
+            {
+                _failed++;
+                Console.Error.WriteLine("FAIL: " + name);
+            }
+        }
+
+        private static void TestBallisticJumpReachable()
+        {
+            float vx, vy;
+            bool ok = PetForm.TryComputeBallisticJump(200f, 900f, 280f, 780f, 1.0f, out vx, out vy);
+            Assert(ok, "TryComputeBallisticJump reachable up-right");
+            Assert(vx > 0f && vy < 0f, "TryComputeBallisticJump velocities point up-right");
+        }
+
+        private static void TestBallisticJumpTooFarReturnsFalse()
+        {
+            float vx, vy;
+            bool ok = PetForm.TryComputeBallisticJump(100f, 900f, 1200f, 800f, 1.0f, out vx, out vy);
+            Assert(!ok, "TryComputeBallisticJump rejects excessive horizontal distance");
+        }
+
+        private static void TestPickNextStateDeterministicWithSeed()
+        {
+            PetNeeds a = new PetNeeds { Energy = 70f, Hunger = 20f, Loneliness = 30f };
+            PetNeeds b = new PetNeeds { Energy = 70f, Hunger = 20f, Loneliness = 30f };
+            PetState s1 = a.PickNextState(PetState.Idle, false, new Random(12345));
+            PetState s2 = b.PickNextState(PetState.Idle, false, new Random(12345));
+            Assert(s1 == s2, "PickNextState is deterministic with seeded Random");
+        }
+
+        private static void TestPickNextStateLowEnergyAvoidsRunAndJump()
+        {
+            PetNeeds tired = new PetNeeds { Energy = 10f, Hunger = 20f, Loneliness = 20f };
+            Random rng = new Random(42);
+            bool sawRunOrJump = false;
+            for (int i = 0; i < 100; i++)
+            {
+                PetState next = tired.PickNextState(PetState.Idle, false, rng);
+                if (next == PetState.Run || next == PetState.Jump)
+                {
+                    sawRunOrJump = true;
+                    break;
+                }
+            }
+            Assert(!sawRunOrJump, "PickNextState never picks Run or Jump when Energy < 28");
+        }
+
+        private static void TestPickNextStateSleepWakesToStretchOrIdle()
+        {
+            PetNeeds needs = new PetNeeds();
+            Random rng = new Random(7);
+            for (int i = 0; i < 20; i++)
+            {
+                PetState next = needs.PickNextState(PetState.Sleep, false, rng);
+                Assert(next == PetState.Stretch || next == PetState.Idle, "Sleep wakes only to Stretch or Idle");
+            }
+        }
+
+        private static void TestAnimationManifestRoundTrip()
+        {
+            string tmp = Path.Combine(Path.GetTempPath(), "frenchie_anim_test_" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                AnimationManifest.SaveDefaultIfMissing(tmp);
+                Assert(File.Exists(tmp), "AnimationManifest.SaveDefaultIfMissing writes file");
+                AnimationManifest loaded = AnimationManifest.LoadDefaultOrFromDisk(tmp);
+                AnimationClipDef idle = loaded.GetClip("Idle");
+                Assert(loaded.Rows == 15, "AnimationManifest has 15 rows");
+                Assert(idle.Row == 0 && idle.GetFrameDurationMs(0) == 1400.0 && idle.GetFrameDurationMs(2) == 90.0, "AnimationManifest Idle clip preserved");
+                Assert(loaded.GetClip("EatingBite").Row == 8, "EatingBite uses row 8");
+                Assert(loaded.GetClip("Panting").Row == 9, "Panting uses row 9");
+                Assert(loaded.GetClip("Dizzy").Row == 10 && !loaded.GetClip("Dizzy").Loop, "Dizzy uses non-looping row 10");
+                Assert(loaded.GetClip("LaserMiss").Row == 6 && !loaded.GetClip("LaserMiss").Loop, "LaserMiss uses non-looping row 6");
+                Assert(loaded.GetClip("LickGround").Row == 11 && loaded.GetClip("CleaningCrumbsBite").Row == 11, "LickGround and CleaningCrumbsBite use row 11");
+                Assert(loaded.GetClip("SleepFloor").Row == 12, "SleepFloor uses row 12");
+                Assert(loaded.GetClip("Digging").Row == 13, "Digging uses row 13");
+                Assert(loaded.GetClip("Sniffing").Row == 14, "Sniffing uses row 14");
+                Assert(loaded.GetClip("CuriousArrived").Row == 3 && loaded.GetClip("GreetingArrived").Row == 3, "CuriousArrived and GreetingArrived use row 3");
+            }
+            finally
+            {
+                if (File.Exists(tmp)) File.Delete(tmp);
+            }
+        }
+
+        private static void TestPetSettingsJsonRoundTripAndClamping()
+        {
+            string tmp = Path.Combine(Path.GetTempPath(), "frenchie_settings_test_" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                PetSettings s = new PetSettings
+                {
+                    SizeMultiplier = 1.5f,
+                    HotDayMode = true,
+                    Energy = 150f,
+                    Hunger = -10f,
+                    Loneliness = 42.5f
+                };
+                s.SaveToFile(tmp);
+
+                PetSettings loaded = PetSettings.LoadFromFile(tmp, false);
+                Assert(Math.Abs(loaded.SizeMultiplier - 1.5f) < 0.01f, "PetSettings SizeMultiplier preserved");
+                Assert(loaded.HotDayMode, "PetSettings HotDayMode preserved");
+                Assert(loaded.Energy == 100f && loaded.Hunger == 0f && Math.Abs(loaded.Loneliness - 42.5f) < 0.01f, "PetSettings clamps and preserves needs");
+            }
+            finally
+            {
+                if (File.Exists(tmp)) File.Delete(tmp);
+            }
+        }
+
+        private static void TestPetSettingsPartialLegacyJsonPreservesDefaults()
+        {
+            string tmp = Path.Combine(Path.GetTempPath(), "frenchie_legacy_test_" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                // Simulate an older settings.json missing Energy, ShowBed, SavedBedX, etc.
+                File.WriteAllText(tmp, "{\"SizeMultiplier\":1.5}");
+                PetSettings loaded = PetSettings.LoadFromFile(tmp, false);
+                Assert(Math.Abs(loaded.SizeMultiplier - 1.5f) < 0.01f, "Legacy JSON preserves SizeMultiplier");
+                Assert(loaded.ShowBed && loaded.ShowFoodBowl && loaded.AutonomousLife && loaded.PeekFromEdge, "Legacy JSON preserves bool defaults");
+                Assert(loaded.SavedBedX == int.MinValue && loaded.SavedBowlX == int.MinValue, "Legacy JSON preserves int.MinValue sentinel");
+                Assert(Math.Abs(loaded.Energy - 82f) < 0.01f && Math.Abs(loaded.Hunger - 22f) < 0.01f && Math.Abs(loaded.Loneliness - 18f) < 0.01f, "Legacy JSON preserves needs defaults");
+                Assert(!loaded.WelcomeShown && loaded.PetsCount == 0 && loaded.GetDaysTogether() >= 1, "Legacy JSON preserves memory defaults");
+            }
+            finally
+            {
+                if (File.Exists(tmp)) File.Delete(tmp);
+            }
+
+            string tmpFull = Path.Combine(Path.GetTempPath(), "frenchie_memory_test_" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                PetSettings mem = new PetSettings
+                {
+                    FirstMetUtc = DateTime.UtcNow.AddDays(-3).ToString("O"),
+                    PetsCount = 14,
+                    MealsFed = 5,
+                    ToysPlayed = 9,
+                    WelcomeShown = true
+                };
+                mem.SaveToFile(tmpFull);
+                PetSettings loadedMem = PetSettings.LoadFromFile(tmpFull, false);
+                Assert(loadedMem.WelcomeShown && loadedMem.PetsCount == 14 && loadedMem.MealsFed == 5 && loadedMem.ToysPlayed == 9, "PetSettings round-trips memory counters");
+                Assert(loadedMem.GetDaysTogether() >= 4, "PetSettings GetDaysTogether computes elapsed days");
+            }
+            finally
+            {
+                if (File.Exists(tmpFull)) File.Delete(tmpFull);
+            }
+        }
+
+        private static void TestPetNeedsOfflineTimeAndZoomies()
+        {
+            PetNeeds needs = new PetNeeds { Energy = 30f, Hunger = 10f, Loneliness = 10f };
+            needs.ApplyOfflineTime(TimeSpan.FromHours(12));
+            Assert(needs.Energy > 80f, "Offline time restores Energy");
+            Assert(needs.Hunger > 50f && needs.Loneliness > 50f, "Offline time increases Hunger and Loneliness");
+
+            PetNeeds highEnergy = new PetNeeds { Energy = 95f, Hunger = 10f, Loneliness = 10f };
+            Random rng = new Random(123);
+            bool sawZoomies = false;
+            for (int i = 0; i < 150; i++)
+            {
+                if (highEnergy.PickNextState(PetState.Idle, false, rng) == PetState.Zoomies)
+                {
+                    sawZoomies = true;
+                    break;
+                }
+            }
+            Assert(sawZoomies, "High energy daytime can trigger Zoomies");
+        }
+
+        private static void TestBondLevelAndLateNightBehavior()
+        {
+            PetSettings fresh = new PetSettings();
+            Assert(fresh.GetBondLevel() < 0.30f, "Fresh PetSettings starts with low bond level");
+            Assert(fresh.GetBondStageText() == Strings.BondNew, "Fresh PetSettings starts at BondNew stage");
+
+            PetSettings close = new PetSettings
+            {
+                FirstMetUtc = DateTime.UtcNow.AddDays(-20).ToString("O"),
+                PetsCount = 50,
+                MealsFed = 10,
+                ToysPlayed = 10
+            };
+            Assert(close.GetBondLevel() >= 0.99f, "Experienced PetSettings reaches high bond level");
+            Assert(close.GetBondStageText() == Strings.BondBest, "Experienced PetSettings reaches BondBest stage");
+
+            PetNeeds energetic = new PetNeeds { Energy = 95f, Hunger = 15f, Loneliness = 15f };
+            Random rng = new Random(99);
+            bool sawActiveNight = false;
+            for (int i = 0; i < 100; i++)
+            {
+                PetState next = energetic.PickNextState(PetState.Idle, true, true, false, rng);
+                if (next == PetState.Run || next == PetState.Jump || next == PetState.Zoomies)
+                {
+                    sawActiveNight = true;
+                    break;
+                }
+            }
+            Assert(!sawActiveNight, "Late night never picks Run, Jump, or Zoomies");
+        }
+
+        private static void TestDayPeriodAndCycleBehavior()
+        {
+            Assert(PetNeeds.GetDayPeriod(0) == DayPeriod.Night, "Hour 0 is Night");
+            Assert(PetNeeds.GetDayPeriod(5) == DayPeriod.Night, "Hour 5 is Night");
+            Assert(PetNeeds.GetDayPeriod(6) == DayPeriod.Morning, "Hour 6 is Morning");
+            Assert(PetNeeds.GetDayPeriod(10) == DayPeriod.Morning, "Hour 10 is Morning");
+            Assert(PetNeeds.GetDayPeriod(11) == DayPeriod.Day, "Hour 11 is Day");
+            Assert(PetNeeds.GetDayPeriod(18) == DayPeriod.Day, "Hour 18 is Day");
+            Assert(PetNeeds.GetDayPeriod(19) == DayPeriod.Evening, "Hour 19 is Evening");
+            Assert(PetNeeds.GetDayPeriod(22) == DayPeriod.Evening, "Hour 22 is Evening");
+            Assert(PetNeeds.GetDayPeriod(23) == DayPeriod.Night, "Hour 23 is Night");
+
+            PetNeeds energetic = new PetNeeds { Energy = 95f, Hunger = 15f, Loneliness = 15f };
+            Random rngNight = new Random(101);
+            bool sawNightActive = false;
+            for (int i = 0; i < 100; i++)
+            {
+                PetState next = energetic.PickNextState(PetState.Idle, DayPeriod.Night, rngNight);
+                if (next == PetState.Run || next == PetState.Jump || next == PetState.Zoomies)
+                {
+                    sawNightActive = true;
+                    break;
+                }
+            }
+            Assert(!sawNightActive, "Night DayPeriod never picks Run, Jump, or Zoomies");
+
+            int eveningCalm = 0;
+            int dayCalm = 0;
+            Random rngEv = new Random(202);
+            Random rngDay = new Random(202);
+            for (int i = 0; i < 200; i++)
+            {
+                PetState evState = energetic.PickNextState(PetState.Idle, DayPeriod.Evening, rngEv);
+                if (evState == PetState.Sleep || evState == PetState.Sit) eveningCalm++;
+                PetState dState = energetic.PickNextState(PetState.Idle, DayPeriod.Day, rngDay);
+                if (dState == PetState.Sleep || dState == PetState.Sit) dayCalm++;
+            }
+            Assert(eveningCalm > dayCalm, "Evening picks Sleep or Sit more often than Day");
+
+            bool sawMorningStretch = false;
+            Random rngMorn = new Random(303);
+            for (int i = 0; i < 100; i++)
+            {
+                if (energetic.PickNextState(PetState.Idle, DayPeriod.Morning, rngMorn) == PetState.Stretch)
+                {
+                    sawMorningStretch = true;
+                    break;
+                }
+            }
+            Assert(sawMorningStretch, "Morning DayPeriod picks Stretch");
+        }
+
+        private static void TestWeatherParsingAndClassification()
+        {
+            Assert(!WeatherService.IsRainWmoCode(0), "WMO 0 is not rain");
+            Assert(!WeatherService.IsRainWmoCode(3), "WMO 3 is not rain");
+            Assert(WeatherService.IsRainWmoCode(51), "WMO 51 is rain");
+            Assert(WeatherService.IsRainWmoCode(61), "WMO 61 is rain");
+            Assert(WeatherService.IsRainWmoCode(80), "WMO 80 is rain");
+            Assert(WeatherService.IsRainWmoCode(95), "WMO 95 is rain");
+
+            Assert(!WeatherService.IsHotTemperature(25.9), "25.9C is not hot");
+            Assert(WeatherService.IsHotTemperature(26.0), "26.0C is hot");
+
+            string meteoJson = "{\"current\":{\"temperature_2m\":27.4,\"weather_code\":61}}";
+            WeatherSnapshot snap = WeatherService.ParseOpenMeteoJson(meteoJson, "Kyiv");
+            Assert(snap != null && snap.IsValid, "ParseOpenMeteoJson returns valid snapshot");
+            Assert(Math.Abs(snap.TemperatureC - 27.4) < 0.01 && snap.WeatherCode == 61, "ParseOpenMeteoJson parses temp and weather code");
+            Assert(snap.IsHot && snap.IsRaining && snap.CityName == "Kyiv", "ParseOpenMeteoJson classifies hot and raining");
+
+            double lat, lon;
+            string city;
+            string ipWhoJson = "{\"success\":true,\"city\":\"Lviv\",\"latitude\":49.8397,\"longitude\":24.0297}";
+            Assert(WeatherService.TryParseGeoJson(ipWhoJson, out lat, out lon, out city), "TryParseGeoJson parses ipwho.is");
+            Assert(Math.Abs(lat - 49.8397) < 0.001 && Math.Abs(lon - 24.0297) < 0.001 && city == "Lviv", "ipwho.is fields preserved");
+
+            string ipApiJson = "{\"status\":\"success\",\"city\":\"Odesa\",\"lat\":46.4825,\"lon\":30.7233}";
+            Assert(WeatherService.TryParseGeoJson(ipApiJson, out lat, out lon, out city), "TryParseGeoJson parses ip-api.com");
+            Assert(Math.Abs(lat - 46.4825) < 0.001 && Math.Abs(lon - 30.7233) < 0.001 && city == "Odesa", "ip-api.com fields preserved");
+        }
+
+        private static void TestDesktopEventMonitorLogic()
+        {
+            DesktopEventMonitor mon = new DesktopEventMonitor();
+            bool triggered = false;
+            for (int i = 0; i < DesktopEventMonitor.FastTypingKeyThreshold - 1; i++)
+            {
+                if (mon.RecordKeyPress(1000.0 + i * 100.0)) triggered = true;
+            }
+            Assert(!triggered, "Fast typing does not trigger before threshold");
+            Assert(mon.RecordKeyPress(2200.0), "Fast typing triggers at threshold within 3s window");
+
+            DesktopEventMonitor slowMon = new DesktopEventMonitor();
+            bool slowTriggered = false;
+            for (int i = 0; i < 20; i++)
+            {
+                if (slowMon.RecordKeyPress(i * 500.0)) slowTriggered = true;
+            }
+            Assert(!slowTriggered, "Slow typing spread > 3s does not trigger");
+
+            DesktopEventMonitor binMon = new DesktopEventMonitor();
+            Assert(!binMon.CheckRecycleBinCount(0), "Initial 0 recycle items does not trigger");
+            Assert(!binMon.CheckRecycleBinCount(0), "0 -> 0 recycle items does not trigger");
+            Assert(!binMon.CheckRecycleBinCount(5), "0 -> 5 recycle items does not trigger");
+            Assert(!binMon.CheckRecycleBinCount(3), "5 -> 3 recycle items does not trigger");
+            Assert(binMon.CheckRecycleBinCount(0), "3 -> 0 recycle items triggers emptied event");
+        }
+
+        private static void TestPetSettingsNewFieldsRoundTripAndLegacy()
+        {
+            string tmp = Path.Combine(Path.GetTempPath(), "frenchie_new_settings_" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                PetSettings s = new PetSettings
+                {
+                    AutoWeather = false,
+                    DesktopReactions = false,
+                    HasWeatherCoords = true,
+                    WeatherLat = 50.45,
+                    WeatherLon = 30.52,
+                    WeatherCity = "Kyiv"
+                };
+                s.SaveToFile(tmp);
+
+                PetSettings loaded = PetSettings.LoadFromFile(tmp, false);
+                Assert(!loaded.AutoWeather && !loaded.DesktopReactions, "AutoWeather and DesktopReactions round-trip");
+                Assert(loaded.HasWeatherCoords && Math.Abs(loaded.WeatherLat - 50.45) < 0.001 && Math.Abs(loaded.WeatherLon - 30.52) < 0.001 && loaded.WeatherCity == "Kyiv", "Weather coords round-trip");
+            }
+            finally
+            {
+                if (File.Exists(tmp)) File.Delete(tmp);
+            }
+
+            string tmpLegacy = Path.Combine(Path.GetTempPath(), "frenchie_legacy_new_" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                File.WriteAllText(tmpLegacy, "{\"SizeMultiplier\":1.0}");
+                PetSettings legacy = PetSettings.LoadFromFile(tmpLegacy, false);
+                Assert(legacy.AutoWeather && legacy.DesktopReactions && !legacy.HasWeatherCoords && legacy.WeatherCity == "", "Legacy JSON preserves new feature defaults");
+                Assert(legacy.ShowWaterBowl && legacy.SavedWaterBowlX == int.MinValue && legacy.BreakReminders, "Legacy JSON preserves water bowl and break reminder defaults");
+            }
+            finally
+            {
+                if (File.Exists(tmpLegacy)) File.Delete(tmpLegacy);
+            }
+        }
+
+        private static void TestSnowWeatherWaterAndBreakReminders()
+        {
+            Assert(!WeatherService.IsSnowWmoCode(0), "WMO 0 is not snow");
+            Assert(!WeatherService.IsSnowWmoCode(61), "WMO 61 (rain) is not snow");
+            Assert(WeatherService.IsSnowWmoCode(71) && WeatherService.IsSnowWmoCode(73) && WeatherService.IsSnowWmoCode(75), "WMO 71/73/75 are snow");
+            Assert(WeatherService.IsSnowWmoCode(77) && WeatherService.IsSnowWmoCode(85) && WeatherService.IsSnowWmoCode(86), "WMO 77/85/86 are snow");
+
+            string snowJson = "{\"current\":{\"temperature_2m\":-2.3,\"weather_code\":73}}";
+            WeatherSnapshot snowSnap = WeatherService.ParseOpenMeteoJson(snowJson, "Kyiv");
+            Assert(snowSnap != null && snowSnap.IsValid && snowSnap.IsSnowing && !snowSnap.IsRaining && !snowSnap.IsHot, "ParseOpenMeteoJson classifies snow correctly");
+
+            bool prevEng = Strings.UseEnglish;
+            try
+            {
+                Strings.UseEnglish = true;
+                string enSnow = Strings.FormatAutoWeatherMenu(-2.3, false, true);
+                Assert(enSnow.IndexOf("snow", StringComparison.OrdinalIgnoreCase) >= 0, "FormatAutoWeatherMenu includes snow in English");
+                Strings.UseEnglish = false;
+                string ukSnow = Strings.FormatAutoWeatherMenu(-2.3, false, true);
+                Assert(ukSnow.IndexOf("сніг", StringComparison.OrdinalIgnoreCase) >= 0, "FormatAutoWeatherMenu includes snow in Ukrainian");
+            }
+            finally
+            {
+                Strings.UseEnglish = prevEng;
+            }
+
+            PetNeeds hotNeeds = new PetNeeds { Energy = 60f, HeatExertion = 0.95f };
+            hotNeeds.OnDrankWater();
+            Assert(hotNeeds.HeatExertion == 0f && hotNeeds.Energy > 60f, "OnDrankWater resets HeatExertion and restores Energy");
+
+            string tmpWater = Path.Combine(Path.GetTempPath(), "frenchie_water_settings_" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                PetSettings ws = new PetSettings { ShowWaterBowl = false, SavedWaterBowlX = 320, BreakReminders = false };
+                ws.SaveToFile(tmpWater);
+                PetSettings loadedWs = PetSettings.LoadFromFile(tmpWater, false);
+                Assert(!loadedWs.ShowWaterBowl && loadedWs.SavedWaterBowlX == 320 && !loadedWs.BreakReminders, "WaterBowl and BreakReminders round-trip");
+            }
+            finally
+            {
+                if (File.Exists(tmpWater)) File.Delete(tmpWater);
+            }
+
+            using (DesktopEventMonitor breakMon = new DesktopEventMonitor())
+            {
+                Assert(breakMon.UpdateBreakReminder(60.0 * 60.0 * 1000.0, 100, 14) == BreakReminderKind.None, "No Pomodoro before 90 min");
+                Assert(breakMon.UpdateBreakReminder(30.0 * 60.0 * 1000.0, 100, 14) == BreakReminderKind.PomodoroBall, "Pomodoro triggers at 90 min");
+                Assert(breakMon.UpdateBreakReminder(10.0 * 60.0 * 1000.0, 100, 14) == BreakReminderKind.None, "Pomodoro respects cooldown");
+
+                // AFK reset
+                Assert(breakMon.UpdateBreakReminder(1000.0, DesktopEventMonitor.BreakResetIdleThresholdMs + 100, 2) == BreakReminderKind.None, "AFK resets continuous work timer");
+                Assert(breakMon.UpdateBreakReminder(15.0 * 60.0 * 1000.0, 100, 2) == BreakReminderKind.LateNightSleepy, "LateNightSleepy triggers at 2 AM after 15 min");
+                Assert(breakMon.UpdateBreakReminder(5.0 * 60.0 * 1000.0, 100, 2) == BreakReminderKind.None, "LateNightSleepy respects cooldown");
+            }
+        }
+
+        private static void TestAuditGuardsAndPolish()
+        {
+            AnimationClipDef zeroDur = new AnimationClipDef(0, true, 0, -5, 40);
+            Assert(zeroDur.GetFrameDurationMs(0) >= 16.0, "GetFrameDurationMs clamps 0 to >= 16ms");
+            Assert(zeroDur.GetFrameDurationMs(1) >= 16.0, "GetFrameDurationMs clamps negative to >= 16ms");
+            Assert(Math.Abs(zeroDur.GetFrameDurationMs(2) - 40.0) < 0.01, "GetFrameDurationMs preserves valid duration");
+
+            bool prevEng = Strings.UseEnglish;
+            try
+            {
+                Strings.UseEnglish = false;
+                string zeroWeather = Strings.FormatAutoWeatherMenu(0.0, false, false);
+                Assert(zeroWeather.IndexOf("0°C", StringComparison.Ordinal) >= 0 && zeroWeather.IndexOf("+0°C", StringComparison.Ordinal) < 0, "FormatAutoWeatherMenu formats 0C without plus sign");
+                Assert(Strings.ActionZoomies == "Зуміс (тигидик!)", "ActionZoomies uses polished Ukrainian text");
+                Assert(Strings.MoodDizzy == "запаморочився", "MoodDizzy uses polished Ukrainian text");
+            }
+            finally
+            {
+                Strings.UseEnglish = prevEng;
+            }
+
+            string tmpNull = Path.Combine(Path.GetTempPath(), "frenchie_null_lastseen_" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                File.WriteAllText(tmpNull, "{\"LastSeenUtc\":null}");
+                PetSettings loadedNull = PetSettings.LoadFromFile(tmpNull, false);
+                Assert(loadedNull.LastSeenUtc != null, "PetSettings clamps null LastSeenUtc to empty string");
+            }
+            finally
+            {
+                if (File.Exists(tmpNull)) File.Delete(tmpNull);
+            }
+
+            WeatherService ws = new WeatherService();
+            double lat, lon;
+            string city;
+            Assert(!ws.TryGetResolvedCoords(out lat, out lon, out city), "WeatherService.TryGetResolvedCoords returns false before fetch");
+        }
+
+        private static void TestThoughtBubbleDesireAndSettings()
+        {
+            PetNeeds content = new PetNeeds { Energy = 80f, Hunger = 20f, Loneliness = 20f, HeatExertion = 0f, HotDayMode = false };
+            Assert(content.GetPrimaryDesire() == PetDesire.None, "Content pet has no desire");
+            Assert(!content.IsDesireUrgent(PetDesire.None), "None desire is not urgent");
+
+            PetNeeds playful = new PetNeeds { Energy = 75f, Hunger = 20f, Loneliness = 55f };
+            Assert(playful.GetPrimaryDesire() == PetDesire.Play, "Moderate loneliness with high energy desires Play");
+            Assert(!playful.IsDesireUrgent(PetDesire.Play), "Play at 55 loneliness is not urgent");
+
+            PetNeeds lonely = new PetNeeds { Energy = 75f, Hunger = 20f, Loneliness = 82f };
+            Assert(lonely.GetPrimaryDesire() == PetDesire.Attention, "High loneliness desires Attention");
+            Assert(lonely.IsDesireUrgent(PetDesire.Attention), "Attention at 82 loneliness is urgent");
+
+            PetNeeds sleepy = new PetNeeds { Energy = 20f, Hunger = 20f, Loneliness = 85f };
+            Assert(sleepy.GetPrimaryDesire() == PetDesire.Sleep, "Low energy prioritizes Sleep over Attention");
+            Assert(sleepy.IsDesireUrgent(PetDesire.Sleep), "Sleep at 20 energy is urgent");
+
+            PetNeeds hungry = new PetNeeds { Energy = 15f, Hunger = 82f, Loneliness = 90f };
+            Assert(hungry.GetPrimaryDesire() == PetDesire.Food, "Hunger >= 62 prioritizes Food over Sleep");
+            Assert(hungry.IsDesireUrgent(PetDesire.Food), "Food at 82 hunger is urgent");
+
+            PetNeeds thirsty = new PetNeeds { Energy = 15f, Hunger = 90f, Loneliness = 90f, HeatExertion = 0.70f };
+            Assert(thirsty.GetPrimaryDesire() == PetDesire.Water, "High heat exertion prioritizes Water over Food");
+            Assert(!thirsty.IsDesireUrgent(PetDesire.Water), "Water at 0.70 exertion without HotDayMode is not urgent");
+
+            PetNeeds hotThirsty = new PetNeeds { Energy = 80f, Hunger = 10f, Loneliness = 10f, HotDayMode = true, HeatExertion = 0.40f };
+            Assert(hotThirsty.GetPrimaryDesire() == PetDesire.Water, "HotDayMode with moderate exertion desires Water");
+            hotThirsty.HeatExertion = 0.66f;
+            Assert(hotThirsty.IsDesireUrgent(PetDesire.Water), "HotDayMode at 0.66 exertion is urgent Water");
+
+            PetSettings defSettings = new PetSettings();
+            Assert(defSettings.ShowThoughtBubbles, "PetSettings.ShowThoughtBubbles defaults to true");
+
+            string tmp = Path.Combine(Path.GetTempPath(), "frenchie_thought_settings_" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                PetSettings s = new PetSettings { ShowThoughtBubbles = false };
+                s.SaveToFile(tmp);
+                PetSettings loaded = PetSettings.LoadFromFile(tmp, false);
+                Assert(!loaded.ShowThoughtBubbles, "PetSettings.ShowThoughtBubbles round-trips false");
+
+                File.WriteAllText(tmp, "{\"SizeMultiplier\":1.0}");
+                PetSettings legacy = PetSettings.LoadFromFile(tmp, false);
+                Assert(legacy.ShowThoughtBubbles, "Legacy JSON preserves ShowThoughtBubbles=true default");
+            }
+            finally
+            {
+                if (File.Exists(tmp)) File.Delete(tmp);
+            }
+
+            bool prevEng = Strings.UseEnglish;
+            try
+            {
+                Strings.UseEnglish = true;
+                Assert(Strings.OptThoughtBubbles == "Thought Bubbles (Wants)", "OptThoughtBubbles English text");
+                Strings.UseEnglish = false;
+                Assert(Strings.OptThoughtBubbles == "Хмарки думок (чого хоче)", "OptThoughtBubbles Ukrainian text");
+            }
+            finally
+            {
+                Strings.UseEnglish = prevEng;
+            }
+        }
+
+        private static void TestHorizontalScreenWrap()
+        {
+            float wrapped;
+
+            // Partially off right edge, but not fully past maxScreenRight -> no wrap yet
+            Assert(!PetForm.TryWrapHorizontal(1880f, 100, 0f, 1920f, true, out wrapped), "No wrap while partially visible on right edge");
+            Assert(Math.Abs(wrapped - 1880f) < 0.01f, "Unwrapped posX preserved on right");
+
+            // Fully past right edge -> wraps to left off-screen edge
+            Assert(PetForm.TryWrapHorizontal(1920f, 100, 0f, 1920f, true, out wrapped), "Wraps when fully past right edge");
+            Assert(Math.Abs(wrapped - (-99f)) < 0.01f, "Right wrap places sprite just outside left edge");
+
+            // Partially off left edge, but not fully past minScreenLeft - width -> no wrap yet
+            Assert(!PetForm.TryWrapHorizontal(-50f, 100, 0f, 1920f, false, out wrapped), "No wrap while partially visible on left edge");
+
+            // Fully past left edge -> wraps to right off-screen edge
+            Assert(PetForm.TryWrapHorizontal(-100f, 100, 0f, 1920f, false, out wrapped), "Wraps when fully past left edge");
+            Assert(Math.Abs(wrapped - 1919f) < 0.01f, "Left wrap places sprite just outside right edge");
+
+            // Multi-monitor outer span (-1920..1920)
+            Assert(!PetForm.TryWrapHorizontal(-50f, 100, -1920f, 1920f, false, out wrapped), "Multi-monitor does not wrap at inner seam");
+            Assert(PetForm.TryWrapHorizontal(-2020f, 100, -1920f, 1920f, false, out wrapped), "Multi-monitor wraps at outer left edge");
+            Assert(Math.Abs(wrapped - 1919f) < 0.01f, "Multi-monitor left wrap enters outer right edge");
+        }
+
+        private static void TestTugOfWarAndWindowHideSeek()
+        {
+            Assert(Math.Abs(PetForm.ComputeTugPullOffset(20f, 45f) - 20f) < 0.01f, "ComputeTugPullOffset keeps within bounds");
+            Assert(Math.Abs(PetForm.ComputeTugPullOffset(120f, 45f) - 45f) < 0.01f, "ComputeTugPullOffset clamps positive");
+            Assert(Math.Abs(PetForm.ComputeTugPullOffset(-120f, 45f) - (-45f)) < 0.01f, "ComputeTugPullOffset clamps negative");
+
+            Assert(!PetForm.IsTugVictory(399.0), "IsTugVictory false below 400ms");
+            Assert(PetForm.IsTugVictory(400.0), "IsTugVictory true at 400ms");
+            Assert(PetForm.IsTugVictory(1500.0), "IsTugVictory true above 400ms");
+
+            System.Drawing.Rectangle wa = new System.Drawing.Rectangle(0, 0, 1920, 1040);
+            bool peekRight;
+            float hideX;
+
+            System.Drawing.Rectangle winCenter = new System.Drawing.Rectangle(300, 100, 1000, 700);
+            Assert(PetForm.TryPickWindowHideSpot(winCenter, wa, 100, out peekRight, out hideX), "TryPickWindowHideSpot picks side with more room");
+            Assert(peekRight && Math.Abs(hideX - 1300f) < 0.01f, "Picks right edge when right room > left room");
+
+            System.Drawing.Rectangle winRight = new System.Drawing.Rectangle(800, 100, 1100, 700);
+            Assert(PetForm.TryPickWindowHideSpot(winRight, wa, 100, out peekRight, out hideX), "TryPickWindowHideSpot picks left edge when right is tight");
+            Assert(!peekRight && Math.Abs(hideX - 700f) < 0.01f, "Left edge places sprite at winRect.Left - spriteWidth");
+
+            System.Drawing.Rectangle winMax = new System.Drawing.Rectangle(0, 0, 1900, 1020);
+            Assert(!PetForm.TryPickWindowHideSpot(winMax, wa, 100, out peekRight, out hideX), "Rejects maximized/near-full window");
+
+            System.Drawing.Rectangle winTight = new System.Drawing.Rectangle(30, 100, 1860, 700);
+            Assert(!PetForm.TryPickWindowHideSpot(winTight, wa, 100, out peekRight, out hideX), "Rejects window with insufficient room on both sides");
+
+            bool prevEng = Strings.UseEnglish;
+            try
+            {
+                Strings.UseEnglish = true;
+                Assert(Strings.MenuTugOfWar == "Tug-of-War Rope", "MenuTugOfWar English");
+                Assert(Strings.ActionHideSeek == "Hide && Seek (Behind Window)", "ActionHideSeek English");
+                Assert(Strings.MoodTugOfWar == "playing tug-of-war", "MoodTugOfWar English");
+                Assert(Strings.MoodHideSeek == "playing hide-and-seek", "MoodHideSeek English");
+
+                Strings.UseEnglish = false;
+                Assert(Strings.MenuTugOfWar == "Перетягування канату", "MenuTugOfWar Ukrainian");
+                Assert(Strings.ActionHideSeek == "Хованки (за вікном)", "ActionHideSeek Ukrainian");
+                Assert(Strings.MoodTugOfWar == "тягне канат", "MoodTugOfWar Ukrainian");
+                Assert(Strings.MoodHideSeek == "грає в хованки", "MoodHideSeek Ukrainian");
+            }
+            finally
+            {
+                Strings.UseEnglish = prevEng;
+            }
+        }
+
+        private static void TestNightFireflies()
+        {
+            Assert(!PetForm.ShouldSpawnFireflyForHour(6), "Hour 6 (morning) spawns butterflies");
+            Assert(!PetForm.ShouldSpawnFireflyForHour(12), "Hour 12 (day) spawns butterflies");
+            Assert(!PetForm.ShouldSpawnFireflyForHour(18), "Hour 18 (day) spawns butterflies");
+            Assert(PetForm.ShouldSpawnFireflyForHour(19), "Hour 19 (evening) spawns fireflies");
+            Assert(PetForm.ShouldSpawnFireflyForHour(22), "Hour 22 (evening) spawns fireflies");
+            Assert(PetForm.ShouldSpawnFireflyForHour(0), "Hour 0 (night) spawns fireflies");
+            Assert(PetForm.ShouldSpawnFireflyForHour(5), "Hour 5 (night) spawns fireflies");
+
+            bool prevEng = Strings.UseEnglish;
+            try
+            {
+                Strings.UseEnglish = true;
+                Assert(Strings.MenuSpawnFirefly == "Spawn Firefly", "MenuSpawnFirefly English");
+                Assert(Strings.MoodFirefly == "watching fireflies", "MoodFirefly English");
+
+                Strings.UseEnglish = false;
+                Assert(Strings.MenuSpawnFirefly == "Запустити світлячка", "MenuSpawnFirefly Ukrainian");
+                Assert(Strings.MoodFirefly == "ловить світлячків", "MoodFirefly Ukrainian");
+            }
+            finally
+            {
+                Strings.UseEnglish = prevEng;
+            }
+        }
+    }
+}

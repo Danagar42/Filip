@@ -1,0 +1,7 @@
+using System.Reflection;
+
+[assembly: AssemblyTitle("Міні Філіп")]
+[assembly: AssemblyDescription("Десктопний французький бульдог Міні Філіп")]
+[assembly: AssemblyProduct("Міні Філіп — Десктопний песик")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]

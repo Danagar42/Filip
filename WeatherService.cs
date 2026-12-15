@@ -1,0 +1,370 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text;
+using System.Threading;
+
+namespace FrenchiePet
+{
+    internal sealed class WeatherSnapshot
+    {
+        public bool IsValid;
+        public double TemperatureC;
+        public int WeatherCode;
+        public bool IsRaining;
+        public bool IsSnowing;
+        public bool IsHot;
+        public string CityName;
+        public DateTime FetchedUtc;
+    }
+
+#pragma warning disable 0649
+    [DataContract]
+    internal sealed class OpenMeteoResponse
+    {
+        [DataMember(Name = "current")]
+        public OpenMeteoCurrent Current;
+    }
+
+    [DataContract]
+    internal sealed class OpenMeteoCurrent
+    {
+        [DataMember(Name = "temperature_2m")]
+        public double Temperature2m;
+
+        [DataMember(Name = "weather_code")]
+        public int WeatherCode;
+    }
+
+    [DataContract]
+    internal sealed class IpWhoIsResponse
+    {
+        [DataMember(Name = "success")]
+        public bool Success;
+
+        [DataMember(Name = "city")]
+        public string City;
+
+        [DataMember(Name = "latitude")]
+        public double Latitude;
+
+        [DataMember(Name = "longitude")]
+        public double Longitude;
+    }
+
+    [DataContract]
+    internal sealed class IpApiResponse
+    {
+        [DataMember(Name = "status")]
+        public string Status;
+
+        [DataMember(Name = "city")]
+        public string City;
+
+        [DataMember(Name = "lat")]
+        public double Lat;
+
+        [DataMember(Name = "lon")]
+        public double Lon;
+    }
+#pragma warning restore 0649
+
+    internal sealed class WeatherService
+    {
+        private readonly object _lock = new object();
+        private bool _isFetching;
+        private bool _lastFetchFailed;
+        private DateTime _lastFetchAttemptUtc = DateTime.MinValue;
+        private WeatherSnapshot _latestSnapshot;
+
+        public bool HasResolvedCoords { get; private set; }
+        public double ResolvedLat { get; private set; }
+        public double ResolvedLon { get; private set; }
+        public string ResolvedCity { get; private set; }
+
+        public bool IsFetching
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _isFetching;
+                }
+            }
+        }
+
+        public bool LastFetchFailed
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _lastFetchFailed;
+                }
+            }
+        }
+
+        public DateTime LastFetchAttemptUtc
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _lastFetchAttemptUtc;
+                }
+            }
+        }
+
+        public bool TryGetResolvedCoords(out double lat, out double lon, out string city)
+        {
+            lock (_lock)
+            {
+                if (!HasResolvedCoords)
+                {
+                    lat = 0.0;
+                    lon = 0.0;
+                    city = "";
+                    return false;
+                }
+                lat = ResolvedLat;
+                lon = ResolvedLon;
+                city = ResolvedCity ?? "";
+                return true;
+            }
+        }
+
+        public WeatherSnapshot LatestSnapshot
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _latestSnapshot;
+                }
+            }
+        }
+
+        public static bool IsRainWmoCode(int code)
+        {
+            return (code >= 51 && code <= 57)
+                || (code >= 61 && code <= 67)
+                || (code >= 80 && code <= 82)
+                || code == 95
+                || code == 96
+                || code == 99;
+        }
+
+        public static bool IsSnowWmoCode(int code)
+        {
+            return (code >= 71 && code <= 77)
+                || code == 85
+                || code == 86;
+        }
+
+        public static bool IsHotTemperature(double tempC)
+        {
+            return tempC >= 26.0;
+        }
+
+        public static WeatherSnapshot ParseOpenMeteoJson(string json, string cityName)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            try
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(json);
+                using (MemoryStream ms = new MemoryStream(bytes))
+                {
+                    DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(OpenMeteoResponse));
+                    OpenMeteoResponse resp = ser.ReadObject(ms) as OpenMeteoResponse;
+                    if (resp == null || resp.Current == null) return null;
+
+                    WeatherSnapshot snap = new WeatherSnapshot();
+                    snap.IsValid = true;
+                    snap.TemperatureC = resp.Current.Temperature2m;
+                    snap.WeatherCode = resp.Current.WeatherCode;
+                    snap.IsRaining = IsRainWmoCode(snap.WeatherCode);
+                    snap.IsSnowing = IsSnowWmoCode(snap.WeatherCode);
+                    snap.IsHot = IsHotTemperature(snap.TemperatureC);
+                    snap.CityName = cityName ?? "";
+                    snap.FetchedUtc = DateTime.UtcNow;
+                    return snap;
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static bool TryParseGeoJson(string json, out double lat, out double lon, out string city)
+        {
+            lat = 0.0;
+            lon = 0.0;
+            city = "";
+            if (string.IsNullOrEmpty(json)) return false;
+
+            try
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(json);
+                using (MemoryStream ms = new MemoryStream(bytes))
+                {
+                    DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(IpWhoIsResponse));
+                    IpWhoIsResponse who = ser.ReadObject(ms) as IpWhoIsResponse;
+                    if (who != null && who.Success && IsValidCoords(who.Latitude, who.Longitude))
+                    {
+                        lat = who.Latitude;
+                        lon = who.Longitude;
+                        city = who.City ?? "";
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(json);
+                using (MemoryStream ms = new MemoryStream(bytes))
+                {
+                    DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(IpApiResponse));
+                    IpApiResponse ipApi = ser.ReadObject(ms) as IpApiResponse;
+                    if (ipApi != null && string.Equals(ipApi.Status, "success", StringComparison.OrdinalIgnoreCase) && IsValidCoords(ipApi.Lat, ipApi.Lon))
+                    {
+                        lat = ipApi.Lat;
+                        lon = ipApi.Lon;
+                        city = ipApi.City ?? "";
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            return false;
+        }
+
+        private static bool IsValidCoords(double lat, double lon)
+        {
+            return !double.IsNaN(lat) && !double.IsInfinity(lat) && lat >= -90.0 && lat <= 90.0
+                && !double.IsNaN(lon) && !double.IsInfinity(lon) && lon >= -180.0 && lon <= 180.0
+                && (Math.Abs(lat) > 0.0001 || Math.Abs(lon) > 0.0001);
+        }
+
+        public void RequestRefreshAsync(bool hasCachedCoords, double cachedLat, double cachedLon, string cachedCity)
+        {
+            lock (_lock)
+            {
+                if (_isFetching) return;
+                _isFetching = true;
+                _lastFetchAttemptUtc = DateTime.UtcNow;
+            }
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool succeeded = false;
+                try
+                {
+                    try
+                    {
+                        ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                    }
+                    catch
+                    {
+                    }
+
+                    double lat = cachedLat;
+                    double lon = cachedLon;
+                    string city = cachedCity ?? "";
+                    bool haveCoords = hasCachedCoords && IsValidCoords(lat, lon);
+
+                    if (!haveCoords)
+                    {
+                        string geoJson = HttpGetString("https://ipwho.is/");
+                        if (!TryParseGeoJson(geoJson, out lat, out lon, out city))
+                        {
+                            geoJson = HttpGetString("http://ip-api.com/json/?fields=status,city,lat,lon");
+                            haveCoords = TryParseGeoJson(geoJson, out lat, out lon, out city);
+                        }
+                        else
+                        {
+                            haveCoords = true;
+                        }
+
+                        if (haveCoords)
+                        {
+                            lock (_lock)
+                            {
+                                ResolvedLat = lat;
+                                ResolvedLon = lon;
+                                ResolvedCity = city;
+                                HasResolvedCoords = true;
+                            }
+                        }
+                    }
+
+                    if (!haveCoords) return;
+
+                    string url = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "https://api.open-meteo.com/v1/forecast?latitude={0:F4}&longitude={1:F4}&current=temperature_2m,weather_code&timezone=auto",
+                        lat,
+                        lon);
+
+                    string weatherJson = HttpGetString(url);
+                    WeatherSnapshot snap = ParseOpenMeteoJson(weatherJson, city);
+                    if (snap != null && snap.IsValid)
+                    {
+                        lock (_lock)
+                        {
+                            _latestSnapshot = snap;
+                            _lastFetchFailed = false;
+                        }
+                        succeeded = true;
+                    }
+                }
+                catch
+                {
+                }
+                finally
+                {
+                    lock (_lock)
+                    {
+                        if (!succeeded) _lastFetchFailed = true;
+                        _isFetching = false;
+                    }
+                }
+            });
+        }
+
+        private static string HttpGetString(string url)
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Method = "GET";
+                req.Timeout = 8000;
+                req.ReadWriteTimeout = 8000;
+                req.UserAgent = "FrenchiePet/1.0";
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (Stream stream = resp.GetResponseStream())
+                {
+                    if (stream == null) return null;
+                    using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
+                    {
+                        return reader.ReadToEnd();
+                    }
+                }
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
+}

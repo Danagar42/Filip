@@ -1,0 +1,306 @@
+import AppKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var statusItem: NSStatusItem!
+    private var overlayWindow: OverlayWindow!
+    private var overlayView: WorldOverlayView!
+    private var petWindow: PetWindow!
+    private var petView: PetCanvasView!
+
+    private var engine: PetEngine!
+    private var timer: Timer?
+    private var lastTick: TimeInterval = ProcessInfo.processInfo.systemUptime
+    private var escMonitor: Any?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard let atlas = SpriteAtlas() else {
+            let alert = NSAlert()
+            alert.messageText = Strings.petName
+            alert.informativeText = "Could not load frenchie_sheet.png or animations.json from app bundle."
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
+
+        let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        engine = PetEngine(atlas: atlas, initialScreen: screenFrame)
+
+        overlayWindow = OverlayWindow(screenFrame: screenFrame)
+        overlayView = WorldOverlayView(frame: NSRect(origin: .zero, size: screenFrame.size), engine: engine)
+        overlayWindow.contentView = overlayView
+        overlayWindow.orderFrontRegardless()
+
+        let petSize = engine.displaySize
+        petWindow = PetWindow(size: petSize)
+        petView = PetCanvasView(frame: NSRect(origin: .zero, size: petSize), engine: engine)
+        petView.menuProvider = { [weak self] in self?.buildMenu() ?? NSMenu() }
+        petWindow.contentView = petView
+        petWindow.onEscapePressed = { [weak self] in
+            self?.engine.stopLaser()
+        }
+        syncPetWindowFrame()
+        petWindow.orderFrontRegardless()
+
+        // Menu Bar Icon
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let btn = statusItem.button {
+            if let icon = atlas.menuBarIcon() {
+                btn.image = icon
+            } else {
+                btn.title = "🐶"
+            }
+            btn.toolTip = Strings.petName
+        }
+        let statusMenu = NSMenu()
+        statusMenu.delegate = self
+        statusItem.menu = statusMenu
+
+        // Global Esc monitor so Escape stops laser pointer even when another app has focus
+        escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53 {
+                DispatchQueue.main.async {
+                    self?.engine.stopLaser()
+                }
+            }
+        }
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(screenParametersChanged),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+
+        lastTick = ProcessInfo.processInfo.systemUptime
+        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        engine?.needs.save()
+        engine?.settings.save()
+        timer?.invalidate()
+        if let m = escMonitor {
+            NSEvent.removeMonitor(m)
+        }
+    }
+
+    @objc private func screenParametersChanged() {
+        let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        overlayWindow.setFrame(screenFrame, display: false)
+        overlayView.frame = NSRect(origin: .zero, size: screenFrame.size)
+    }
+
+    private func tick() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let dt = max(0.001, now - lastTick)
+        lastTick = now
+
+        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        if overlayWindow.frame != screen {
+            overlayWindow.setFrame(screen, display: false)
+            overlayView.frame = NSRect(origin: .zero, size: screen.size)
+        }
+
+        engine.update(dt: dt, screen: screen, mouse: NSEvent.mouseLocation)
+        syncPetWindowFrame()
+        petView.needsDisplay = true
+        overlayView.needsDisplay = true
+    }
+
+    private func syncPetWindowFrame() {
+        let size = engine.displaySize
+        let origin = CGPoint(x: round(engine.position.x - size.width / 2), y: round(engine.position.y))
+        let newFrame = NSRect(origin: origin, size: size)
+        if petWindow.frame != newFrame {
+            petWindow.setFrame(newFrame, display: false)
+            petView.frame = NSRect(origin: .zero, size: size)
+        }
+    }
+
+    // MARK: - NSMenuDelegate
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        populateMenu(menu)
+    }
+
+    private func buildMenu() -> NSMenu {
+        let m = NSMenu()
+        populateMenu(m)
+        return m
+    }
+
+    private func populateMenu(_ menu: NSMenu) {
+        let statusStr = Strings.formatMenuStatus(
+            hunger: engine.needs.hungerTag,
+            energy: engine.needs.energyTag,
+            social: engine.needs.socialTag
+        )
+        let header = NSMenuItem(title: statusStr, action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+
+        let bondItem = NSMenuItem(title: Strings.formatBondStatus(bondLabel: engine.needs.bondLabel), action: nil, keyEquivalent: "")
+        bondItem.isEnabled = false
+        menu.addItem(bondItem)
+
+        menu.addItem(.separator())
+
+        let quietItem = NSMenuItem(
+            title: engine.quietMode ? Strings.menuWakeUp : Strings.menuQuietSleep,
+            action: #selector(toggleQuiet),
+            keyEquivalent: ""
+        )
+        quietItem.target = self
+        quietItem.state = engine.quietMode ? .on : .off
+        menu.addItem(quietItem)
+
+        let chaseItem = NSMenuItem(title: Strings.menuChaseCursor, action: #selector(toggleChaseCursor), keyEquivalent: "")
+        chaseItem.target = self
+        chaseItem.state = engine.settings.chaseCursor ? .on : .off
+        menu.addItem(chaseItem)
+
+        menu.addItem(.separator())
+
+        // Bed, Toys & Food submenu
+        let toysItem = NSMenuItem(title: Strings.menuBedToysFood, action: nil, keyEquivalent: "")
+        let toysMenu = NSMenu()
+        addToggleItem(to: toysMenu, title: Strings.menuOrangeBed, checked: engine.settings.showBed, action: #selector(toggleBed))
+        addToggleItem(to: toysMenu, title: Strings.menuFoodBowl, checked: engine.settings.showFoodBowl, action: #selector(toggleFoodBowl))
+        addToggleItem(to: toysMenu, title: Strings.menuWaterBowl, checked: engine.settings.showWaterBowl, action: #selector(toggleWaterBowl))
+        toysMenu.addItem(.separator())
+        addActionItem(to: toysMenu, title: Strings.menuFeedNow, action: #selector(feedNow))
+        toysMenu.addItem(.separator())
+        addActionItem(to: toysMenu, title: Strings.menuThrowBall, action: #selector(throwBall))
+        addActionItem(to: toysMenu, title: Strings.menuThrowBone, action: #selector(throwBone))
+        addActionItem(to: toysMenu, title: Strings.menuSpawnButterfly, action: #selector(spawnButterfly))
+        addActionItem(to: toysMenu, title: Strings.menuSpawnFirefly, action: #selector(spawnFirefly))
+        addToggleItem(to: toysMenu, title: Strings.menuLaserPointer, checked: engine.laserActive, action: #selector(toggleLaser))
+        toysMenu.addItem(.separator())
+        addActionItem(to: toysMenu, title: Strings.menuClearToys, action: #selector(clearToys))
+        toysItem.submenu = toysMenu
+        menu.addItem(toysItem)
+
+        // Trigger Action submenu
+        let actItem = NSMenuItem(title: Strings.menuTriggerAction, action: nil, keyEquivalent: "")
+        let actMenu = NSMenu()
+        let actions: [(String, PetState)] = [
+            (Strings.actionWalk, .walk),
+            (Strings.actionSit, .sit),
+            (Strings.actionSleep, .sleep),
+            (Strings.actionPlay, .play),
+            (Strings.actionStretch, .stretch),
+            (Strings.actionJump, .jump),
+            (Strings.actionZoomies, .zoomies),
+            (Strings.actionDig, .digging),
+            (Strings.actionSniff, .sniffing),
+            (Strings.actionPant, .panting),
+            (Strings.actionDizzy, .dizzy)
+        ]
+        for (title, st) in actions {
+            let item = NSMenuItem(title: title, action: #selector(triggerAction(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = st.rawValue
+            actMenu.addItem(item)
+        }
+        actItem.submenu = actMenu
+        menu.addItem(actItem)
+
+        // Size submenu
+        let sizeItem = NSMenuItem(title: Strings.menuSize, action: nil, keyEquivalent: "")
+        let sizeMenu = NSMenu()
+        for pct in [75, 100, 125, 150] {
+            let scale = CGFloat(pct) / 100.0
+            let item = NSMenuItem(title: "\(pct)%", action: #selector(setScale(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = pct
+            item.state = abs(engine.settings.scale - scale) < 0.05 ? .on : .off
+            sizeMenu.addItem(item)
+        }
+        sizeItem.submenu = sizeMenu
+        menu.addItem(sizeItem)
+
+        // Settings submenu
+        let settingsItem = NSMenuItem(title: Strings.menuSettings, action: nil, keyEquivalent: "")
+        let settingsMenu = NSMenu()
+        addToggleItem(to: settingsMenu, title: Strings.optAutonomousLife, checked: engine.settings.autonomousLife, action: #selector(toggleAutonomous))
+        addToggleItem(to: settingsMenu, title: Strings.optHotDay, checked: engine.settings.hotDayMode, action: #selector(toggleHotDay))
+        addToggleItem(to: settingsMenu, title: Strings.optThoughtBubbles, checked: engine.settings.thoughtBubbles, action: #selector(toggleThoughts))
+        settingsMenu.addItem(.separator())
+        addActionItem(to: settingsMenu, title: Strings.optLanguage, action: #selector(toggleLanguage))
+        settingsItem.submenu = settingsMenu
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+        addActionItem(to: menu, title: Strings.menuHowToPlay, action: #selector(showHelp))
+        addActionItem(to: menu, title: Strings.menuExit, action: #selector(quitApp))
+    }
+
+    private func addActionItem(to menu: NSMenu, title: String, action: Selector) {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        menu.addItem(item)
+    }
+
+    private func addToggleItem(to menu: NSMenu, title: String, checked: Bool, action: Selector) {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.state = checked ? .on : .off
+        menu.addItem(item)
+    }
+
+    // MARK: - Menu Actions
+
+    private var currentScreen: NSRect {
+        NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+    }
+
+    @objc private func toggleQuiet() { engine.toggleQuietMode(screen: currentScreen) }
+    @objc private func toggleChaseCursor() {
+        engine.settings.chaseCursor.toggle()
+        engine.settings.save()
+    }
+    @objc private func toggleBed() { engine.settings.showBed.toggle(); engine.settings.save() }
+    @objc private func toggleFoodBowl() { engine.settings.showFoodBowl.toggle(); engine.settings.save() }
+    @objc private func toggleWaterBowl() { engine.settings.showWaterBowl.toggle(); engine.settings.save() }
+    @objc private func feedNow() { engine.feedNow(screen: currentScreen) }
+    @objc private func throwBall() { engine.throwToy(kind: .ball, screen: currentScreen) }
+    @objc private func throwBone() { engine.throwToy(kind: .bone, screen: currentScreen) }
+    @objc private func spawnButterfly() { engine.spawnBug(kind: .butterfly, screen: currentScreen) }
+    @objc private func spawnFirefly() { engine.spawnBug(kind: .firefly, screen: currentScreen) }
+    @objc private func toggleLaser() { engine.toggleLaser(mouse: NSEvent.mouseLocation) }
+    @objc private func clearToys() { engine.clearToys() }
+
+    @objc private func triggerAction(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let st = PetState(rawValue: raw) else { return }
+        engine.triggerAction(st, screen: currentScreen)
+    }
+
+    @objc private func setScale(_ sender: NSMenuItem) {
+        engine.settings.scale = CGFloat(sender.tag) / 100.0
+        engine.settings.save()
+        syncPetWindowFrame()
+    }
+
+    @objc private func toggleAutonomous() { engine.settings.autonomousLife.toggle(); engine.settings.save() }
+    @objc private func toggleHotDay() { engine.settings.hotDayMode.toggle(); engine.settings.save() }
+    @objc private func toggleThoughts() { engine.settings.thoughtBubbles.toggle(); engine.settings.save() }
+    @objc private func toggleLanguage() { Strings.useEnglish.toggle() }
+
+    @objc private func showHelp() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = Strings.helpTitle
+        alert.informativeText = Strings.helpBody
+        alert.icon = engine.atlas.frame(clipKey: "Idle", frameIndex: 0, facingRight: true)
+        alert.runModal()
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
+    }
+}

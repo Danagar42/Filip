@@ -1,0 +1,3 @@
+macos/dist/
+macos/.build_tmp/
+.DS_Store
