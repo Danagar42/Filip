@@ -26,9 +26,21 @@ final class PetEngine {
     var bedOffsetFromRight: CGFloat = 110
     var foodBowlOffsetFromRight: CGFloat = 215
     var waterBowlOffsetFromRight: CGFloat = 275
+    var umbrellaOffsetFromRight: CGFloat = 365
+
+    var showUmbrella: Bool = false
+    var weather: WeatherSnapshot? = nil
+
+    var isRaining: Bool { settings.autoWeather && (weather?.isRaining ?? false) }
+    var isSnowing: Bool { settings.autoWeather && (weather?.isSnowing ?? false) }
+    var effectiveHotDay: Bool { settings.hotDayMode || (settings.autoWeather && (weather?.isHot ?? false)) }
 
     var activeToy: ThrowableToy? = nil
     var activeBug: FlyingBug? = nil
+    var balloon: BalloonProp? = nil
+    var crumbs: [CrumbProp] = []
+    var treasure: TreasureProp? = nil
+    var tugRope: TugRopeProp? = nil
     var particles: [FloatingParticle] = []
 
     // Drag & shake tracking
@@ -38,6 +50,8 @@ final class PetEngine {
     private var needsSaveAccum: Double = 0
     private var zzzAccum: Double = 0
     private var sweatAccum: Double = 0
+    private var weatherParticleAccum: Double = 0
+    private var crumbBiteTimer: Double = 0
 
     var displaySize: CGSize {
         CGSize(
@@ -66,6 +80,10 @@ final class PetEngine {
         CGPoint(x: screen.maxX - waterBowlOffsetFromRight, y: screen.minY)
     }
 
+    func umbrellaPosition(in screen: CGRect) -> CGPoint {
+        CGPoint(x: screen.maxX - umbrellaOffsetFromRight, y: screen.minY)
+    }
+
     // MARK: - Main Update Loop
 
     func update(dt: Double, screen: CGRect, mouse: CGPoint) {
@@ -76,7 +94,7 @@ final class PetEngine {
         let maxX = max(minX, screen.maxX - halfW)
 
         // Needs & persistence
-        needs.tick(dt: clampedDt, state: state, hotDayMode: settings.hotDayMode)
+        needs.tick(dt: clampedDt, state: state, hotDayMode: effectiveHotDay)
         needsSaveAccum += clampedDt
         if needsSaveAccum >= 10.0 {
             needsSaveAccum = 0
@@ -91,9 +109,12 @@ final class PetEngine {
             }
         }
 
-        // Update world props
+        // Update world props & weather
+        updateWeatherParticles(dt: clampedDt, screen: screen, floorY: floorY)
         updateToy(dt: clampedDt, screen: screen, floorY: floorY)
         updateBug(dt: clampedDt, screen: screen, floorY: floorY)
+        updateBalloon(dt: clampedDt, screen: screen, floorY: floorY, mouse: mouse)
+        updateTreasure(dt: clampedDt, floorY: floorY)
         updateParticles(dt: clampedDt)
 
         // Advance sprite animation
@@ -191,7 +212,14 @@ final class PetEngine {
                 if stateTimer <= 0 {
                     needs.onFed()
                     spawnBurst(kind: .heart, count: 3, at: CGPoint(x: position.x, y: position.y + displaySize.height * 0.7))
-                    enterState(.sit, duration: 1.8)
+                    let bowlX = foodBowlPosition(in: screen).x
+                    crumbs = [
+                        CrumbProp(position: CGPoint(x: bowlX - 28, y: floorY + 3)),
+                        CrumbProp(position: CGPoint(x: bowlX + 26, y: floorY + 3)),
+                        CrumbProp(position: CGPoint(x: bowlX - 10, y: floorY + 2))
+                    ]
+                    crumbBiteTimer = 0
+                    enterState(.cleaningCrumbs, duration: 8.0)
                 }
             }
 
@@ -301,7 +329,114 @@ final class PetEngine {
                 enterState(.idle, duration: 2.0)
             }
 
-        case .idle, .sit, .play, .stretch, .dizzy, .digging, .sniffing, .peeking, .run:
+        case .digging:
+            position.y = floorY
+            if Double.random(in: 0...1) < 0.14 {
+                spawnParticle(kind: .dust, at: CGPoint(x: position.x + (facingRight ? 16 : -16), y: floorY + 6), vx: facingRight ? -24 : 24, vy: 22)
+            }
+            if stateTimer <= 0 {
+                if Double.random(in: 0...1) < 0.65, let kind = TreasureKind.allCases.randomElement() {
+                    treasure = TreasureProp(kind: kind, position: CGPoint(x: position.x, y: position.y + 24), carriedByPet: true, lifeRemaining: 25.0)
+                    spawnBurst(kind: .star, count: 3, at: CGPoint(x: position.x, y: position.y + displaySize.height * 0.7))
+                    enterState(.carryingTreasure, duration: 10.0)
+                } else {
+                    chooseNextAutonomousState(screen: screen)
+                }
+            }
+
+        case .rainShelter:
+            position.y = floorY
+            if !showUmbrella || (!isRaining && stateTimer <= 0) {
+                enterState(.idle, duration: 1.8)
+                break
+            }
+            let targetX = umbrellaPosition(in: screen).x
+            let dx = targetX - position.x
+            if abs(dx) > 12 {
+                currentClipKey = "Walk"
+                facingRight = dx > 0
+                position.x += (dx > 0 ? 1 : -1) * 125.0 * CGFloat(clampedDt)
+            } else {
+                currentClipKey = "Sit"
+            }
+
+        case .cleaningCrumbs:
+            position.y = floorY
+            guard let crumb = crumbs.first else {
+                enterState(.sit, duration: 1.6)
+                break
+            }
+            let dx = crumb.position.x - position.x
+            if abs(dx) > 14 {
+                currentClipKey = "CleaningCrumbsWalk"
+                facingRight = dx > 0
+                position.x += (dx > 0 ? 1 : -1) * 125.0 * CGFloat(clampedDt)
+                crumbBiteTimer = 0
+            } else {
+                currentClipKey = "CleaningCrumbsBite"
+                crumbBiteTimer += clampedDt
+                if crumbBiteTimer >= 0.65 {
+                    crumbBiteTimer = 0
+                    crumbs.removeFirst()
+                }
+            }
+
+        case .tugOfWar:
+            position.y = floorY
+            guard var rope = tugRope else {
+                enterState(.idle, duration: 1.5)
+                break
+            }
+            rope.timer -= clampedDt
+            rope.tensionPhase += clampedDt * 8.0
+            let anchor = CGPoint(x: position.x + (facingRight ? 26 : -26), y: position.y + 34)
+            let dx = mouse.x - anchor.x
+            let dy = mouse.y - anchor.y
+            let dist = max(1.0, hypot(dx, dy))
+            let maxLen: CGFloat = 155.0
+            let clampedLen = min(dist, maxLen)
+            rope.userEnd = CGPoint(x: anchor.x + (dx / dist) * clampedLen, y: max(floorY + 12, anchor.y + (dy / dist) * clampedLen))
+            tugRope = rope
+
+            facingRight = mouse.x >= position.x
+            currentClipKey = "Play"
+            if abs(dx) > 45 {
+                position.x += (dx > 0 ? 1 : -1) * 26.0 * CGFloat(clampedDt)
+            }
+            if Double.random(in: 0...1) < 0.12 {
+                spawnParticle(kind: .dust, at: CGPoint(x: position.x, y: floorY + 5), vx: facingRight ? -20 : 20, vy: 18)
+            }
+            if rope.timer <= 0 {
+                tugRope = nil
+                needs.onFetchComplete()
+                spawnBurst(kind: .heart, count: 4, at: CGPoint(x: position.x, y: position.y + displaySize.height * 0.75))
+                jumpUp(vx: 0)
+            }
+
+        case .carryingTreasure:
+            position.y = floorY
+            guard var tr = treasure else {
+                enterState(.idle, duration: 1.5)
+                break
+            }
+            currentClipKey = "Walk"
+            let targetX = settings.showBed ? bedPosition(in: screen).x : screen.midX
+            let dx = targetX - position.x
+            if abs(dx) > 16 && stateTimer > 0 {
+                facingRight = dx > 0
+                position.x += (dx > 0 ? 1 : -1) * 115.0 * CGFloat(clampedDt)
+                tr.position = CGPoint(x: position.x + (facingRight ? 22 : -22), y: position.y + 28)
+                treasure = tr
+            } else {
+                tr.carriedByPet = false
+                tr.position = CGPoint(x: position.x + (facingRight ? 26 : -26), y: floorY + 10)
+                treasure = tr
+                needs.onPetted()
+                spawnBurst(kind: .star, count: 4, at: CGPoint(x: position.x, y: position.y + displaySize.height * 0.75))
+                enterState(.play, duration: 2.2)
+            }
+
+        case .idle, .sit, .play, .stretch, .dizzy, .sniffing, .peeking, .run:
             position.y = floorY
             if stateTimer <= 0 {
                 chooseNextAutonomousState(screen: screen)
@@ -344,7 +479,21 @@ final class PetEngine {
             enterState(settings.showBed ? .goingToBed : .sleepFloor, duration: 14.0)
             return
         }
-        if settings.hotDayMode && Double.random(in: 0...1) < 0.25 {
+        if isRaining && showUmbrella {
+            enterState(.rainShelter, duration: 8.0)
+            return
+        }
+        if let bal = balloon {
+            let dx = bal.position.x - position.x
+            if abs(dx) > 40 {
+                walkTargetX = bal.position.x
+                enterState(.walk, duration: 2.5)
+            } else {
+                jumpUp(vx: dx * 0.8)
+            }
+            return
+        }
+        if effectiveHotDay && Double.random(in: 0...1) < 0.25 {
             if settings.showWaterBowl && Double.random(in: 0...1) < 0.5 {
                 enterState(.drinking, duration: 3.5)
             } else {
@@ -390,7 +539,12 @@ final class PetEngine {
 
     func enterState(_ newState: PetState, duration: Double) {
         state = newState
-        currentClipKey = newState.rawValue
+        switch newState {
+        case .rainShelter: currentClipKey = "Sit"
+        case .tugOfWar: currentClipKey = "Play"
+        case .carryingTreasure: currentClipKey = "Walk"
+        default: currentClipKey = newState.rawValue
+        }
         frameIndex = 0
         frameTimerMs = 0
         stateTimer = duration
@@ -513,9 +667,38 @@ final class PetEngine {
     func clearToys() {
         activeToy = nil
         activeBug = nil
+        balloon = nil
+        tugRope = nil
+        crumbs.removeAll()
+        treasure = nil
         laserActive = false
-        if state == .fetching || state == .butterflyHunt || state == .laserChase {
+        if state == .fetching || state == .butterflyHunt || state == .laserChase || state == .tugOfWar || state == .cleaningCrumbs || state == .carryingTreasure {
             enterState(.idle, duration: 1.5)
+        }
+    }
+
+    func toggleUmbrella() {
+        showUmbrella.toggle()
+    }
+
+    func spawnBalloon(screen: CGRect) {
+        quietMode = false
+        let x = screen.midX + CGFloat.random(in: -120...120)
+        let y = screen.minY + 260
+        balloon = BalloonProp(position: CGPoint(x: x, y: y), velocity: CGVector(dx: CGFloat.random(in: -70...70), dy: 40), colorIndex: Int.random(in: 0..<4))
+    }
+
+    func startTugOfWar(screen: CGRect, mouse: CGPoint) {
+        quietMode = false
+        let anchor = CGPoint(x: position.x + (facingRight ? 26 : -26), y: position.y + 34)
+        tugRope = TugRopeProp(timer: 7.0, tensionPhase: 0, userEnd: mouse == .zero ? CGPoint(x: anchor.x + 80, y: anchor.y + 20) : mouse)
+        enterState(.tugOfWar, duration: 7.0)
+    }
+
+    func applyWeather(_ snapshot: WeatherSnapshot?) {
+        weather = snapshot
+        if let snap = snapshot, settings.autoWeather && snap.isRaining {
+            showUmbrella = true
         }
     }
 
@@ -604,6 +787,85 @@ final class PetEngine {
             particles[i].position.x += particles[i].velocity.dx * CGFloat(dt)
             particles[i].position.y += particles[i].velocity.dy * CGFloat(dt)
         }
+    }
+
+    private func updateWeatherParticles(dt: Double, screen: CGRect, floorY: CGFloat) {
+        guard isRaining || isSnowing else { return }
+        weatherParticleAccum += dt
+        let interval = isRaining ? 0.045 : 0.14
+        while weatherParticleAccum >= interval {
+            weatherParticleAccum -= interval
+            let x = CGFloat.random(in: screen.minX...screen.maxX)
+            let y = screen.maxY - 10
+            if isRaining {
+                particles.append(FloatingParticle(kind: .rainDrop, position: CGPoint(x: x, y: y), velocity: CGVector(dx: -45, dy: -460), age: 0, lifetime: 1.9, scale: settings.scale))
+            } else if isSnowing {
+                particles.append(FloatingParticle(kind: .snowflake, position: CGPoint(x: x, y: y), velocity: CGVector(dx: CGFloat.random(in: -22...22), dy: -95), age: 0, lifetime: 4.5, scale: settings.scale))
+            }
+        }
+        // Remove drops that hit floor
+        particles.removeAll { ($0.kind == .rainDrop || $0.kind == .snowflake) && $0.position.y < floorY }
+    }
+
+    private func updateBalloon(dt: Double, screen: CGRect, floorY: CGFloat, mouse: CGPoint) {
+        guard var bal = balloon else { return }
+        bal.lifeRemaining -= dt
+        if bal.lifeRemaining <= 0 {
+            balloon = nil
+            return
+        }
+        bal.phase += dt * 2.5
+        bal.velocity.dy -= 130.0 * CGFloat(dt)
+        bal.velocity.dx += CGFloat(sin(bal.phase) * 14.0) * CGFloat(dt)
+        bal.position.x += bal.velocity.dx * CGFloat(dt)
+        bal.position.y += bal.velocity.dy * CGFloat(dt)
+
+        if bal.position.x < screen.minX + 24 {
+            bal.position.x = screen.minX + 24
+            bal.velocity.dx = abs(bal.velocity.dx) * 0.85
+        } else if bal.position.x > screen.maxX - 24 {
+            bal.position.x = screen.maxX - 24
+            bal.velocity.dx = -abs(bal.velocity.dx) * 0.85
+        }
+        if bal.position.y > screen.maxY - 40 {
+            bal.position.y = screen.maxY - 40
+            bal.velocity.dy = -abs(bal.velocity.dy) * 0.7
+        }
+        if bal.position.y <= floorY + 24 {
+            bal.position.y = floorY + 24
+            bal.velocity.dy = max(140, abs(bal.velocity.dy) * 0.85)
+        }
+
+        // Mouse bump
+        if hypot(mouse.x - bal.position.x, mouse.y - bal.position.y) < 32 {
+            let pushX = (bal.position.x - mouse.x) * 4.0
+            bal.velocity.dx = max(-220, min(220, pushX))
+            bal.velocity.dy = 220
+        }
+
+        // Pet boop
+        let petCenter = CGPoint(x: position.x, y: position.y + displaySize.height * 0.55)
+        if hypot(petCenter.x - bal.position.x, petCenter.y - bal.position.y) < 42 {
+            bal.velocity.dx = CGFloat.random(in: -140...140)
+            bal.velocity.dy = 260
+            needs.onPetted()
+            spawnBurst(kind: .star, count: 2, at: bal.position)
+        }
+
+        balloon = bal
+    }
+
+    private func updateTreasure(dt: Double, floorY: CGFloat) {
+        guard var tr = treasure else { return }
+        if !tr.carriedByPet {
+            tr.lifeRemaining -= dt
+            if tr.lifeRemaining <= 0 {
+                treasure = nil
+                return
+            }
+            tr.position.y = floorY + 10
+        }
+        treasure = tr
     }
 
     func spawnParticle(kind: ParticleKind, at pos: CGPoint, vx: CGFloat, vy: CGFloat) {

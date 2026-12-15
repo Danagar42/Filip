@@ -49,6 +49,10 @@ enum PetState: String, CaseIterable {
     case digging = "Digging"
     case sniffing = "Sniffing"
     case peeking = "Peeking"
+    case rainShelter = "RainShelter"
+    case cleaningCrumbs = "CleaningCrumbsBite"
+    case tugOfWar = "TugOfWar"
+    case carryingTreasure = "CarryingTreasure"
 }
 
 // MARK: - Pet Needs & Bond
@@ -168,6 +172,7 @@ struct PetSettings {
     var chaseCursor: Bool = false
     var autonomousLife: Bool = true
     var hotDayMode: Bool = false
+    var autoWeather: Bool = true
     var thoughtBubbles: Bool = true
     var showBed: Bool = true
     var showFoodBowl: Bool = true
@@ -177,6 +182,7 @@ struct PetSettings {
     private static let chaseKey = "MiniFilip.ChaseCursor"
     private static let autoKey = "MiniFilip.AutonomousLife"
     private static let hotKey = "MiniFilip.HotDay"
+    private static let weatherKey = "MiniFilip.AutoWeather"
     private static let thoughtKey = "MiniFilip.ThoughtBubbles"
     private static let bedKey = "MiniFilip.ShowBed"
     private static let foodKey = "MiniFilip.ShowFoodBowl"
@@ -191,6 +197,7 @@ struct PetSettings {
         if d.object(forKey: Self.chaseKey) != nil { chaseCursor = d.bool(forKey: Self.chaseKey) }
         if d.object(forKey: Self.autoKey) != nil { autonomousLife = d.bool(forKey: Self.autoKey) }
         if d.object(forKey: Self.hotKey) != nil { hotDayMode = d.bool(forKey: Self.hotKey) }
+        if d.object(forKey: Self.weatherKey) != nil { autoWeather = d.bool(forKey: Self.weatherKey) }
         if d.object(forKey: Self.thoughtKey) != nil { thoughtBubbles = d.bool(forKey: Self.thoughtKey) }
         if d.object(forKey: Self.bedKey) != nil { showBed = d.bool(forKey: Self.bedKey) }
         if d.object(forKey: Self.foodKey) != nil { showFoodBowl = d.bool(forKey: Self.foodKey) }
@@ -203,6 +210,7 @@ struct PetSettings {
         d.set(chaseCursor, forKey: Self.chaseKey)
         d.set(autonomousLife, forKey: Self.autoKey)
         d.set(hotDayMode, forKey: Self.hotKey)
+        d.set(autoWeather, forKey: Self.weatherKey)
         d.set(thoughtBubbles, forKey: Self.thoughtKey)
         d.set(showBed, forKey: Self.bedKey)
         d.set(showFoodBowl, forKey: Self.foodKey)
@@ -245,6 +253,8 @@ enum ParticleKind {
     case star
     case sweat
     case dust
+    case rainDrop
+    case snowflake
 }
 
 struct FloatingParticle {
@@ -254,4 +264,35 @@ struct FloatingParticle {
     var age: Double = 0
     var lifetime: Double = 1.4
     var scale: CGFloat = 1.0
+}
+
+struct BalloonProp {
+    var position: CGPoint
+    var velocity: CGVector
+    var colorIndex: Int
+    var phase: Double = 0
+    var lifeRemaining: Double = 35.0
+}
+
+struct CrumbProp {
+    var position: CGPoint
+}
+
+enum TreasureKind: CaseIterable {
+    case coin
+    case gem
+    case clover
+}
+
+struct TreasureProp {
+    var kind: TreasureKind
+    var position: CGPoint
+    var carriedByPet: Bool = false
+    var lifeRemaining: Double = 25.0
+}
+
+struct TugRopeProp {
+    var timer: Double = 7.0
+    var tensionPhase: Double = 0
+    var userEnd: CGPoint
 }

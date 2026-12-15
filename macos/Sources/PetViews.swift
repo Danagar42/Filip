@@ -79,9 +79,29 @@ final class WorldOverlayView: NSView {
             let p = toLocal(engine.waterBowlPosition(in: screen), windowOrigin: origin)
             drawBowl(at: p, isWater: true, scale: engine.settings.scale)
         }
+        if engine.showUmbrella {
+            let p = toLocal(engine.umbrellaPosition(in: screen), windowOrigin: origin)
+            drawUmbrella(at: p, scale: engine.settings.scale)
+        }
+        for crumb in engine.crumbs {
+            let p = toLocal(crumb.position, windowOrigin: origin)
+            drawCrumb(at: p, scale: engine.settings.scale)
+        }
+        if let treasure = engine.treasure {
+            let p = toLocal(treasure.position, windowOrigin: origin)
+            drawTreasure(treasure, at: p, scale: engine.settings.scale)
+        }
         if let toy = engine.activeToy {
             let p = toLocal(toy.position, windowOrigin: origin)
             drawToy(toy, at: p, scale: engine.settings.scale)
+        }
+        if let bal = engine.balloon {
+            let p = toLocal(bal.position, windowOrigin: origin)
+            drawBalloon(bal, at: p, scale: engine.settings.scale)
+        }
+        if let rope = engine.tugRope {
+            let petAnchor = CGPoint(x: engine.position.x + (engine.facingRight ? 26 : -26), y: engine.position.y + 34)
+            drawTugRope(from: toLocal(petAnchor, windowOrigin: origin), to: toLocal(rope.userEnd, windowOrigin: origin), phase: rope.tensionPhase)
         }
         if let bug = engine.activeBug {
             let p = toLocal(bug.position, windowOrigin: origin)
@@ -189,6 +209,109 @@ final class WorldOverlayView: NSView {
         NSBezierPath(ovalIn: NSRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)).fill()
     }
 
+    private func drawUmbrella(at p: CGPoint, scale: CGFloat) {
+        let poleH: CGFloat = 148 * scale
+        let canopyR: CGFloat = 68 * scale
+
+        NSColor(calibratedWhite: 0, alpha: 0.14).setFill()
+        NSBezierPath(ovalIn: NSRect(x: p.x - 30 * scale, y: p.y, width: 60 * scale, height: 10 * scale)).fill()
+
+        // Pole
+        NSColor(calibratedRed: 0.45, green: 0.28, blue: 0.14, alpha: 1.0).setStroke()
+        let pole = NSBezierPath()
+        pole.lineWidth = 3.5 * scale
+        pole.move(to: CGPoint(x: p.x, y: p.y + 6 * scale))
+        pole.line(to: CGPoint(x: p.x, y: p.y + poleH))
+        pole.stroke()
+
+        // Canopy dome (arc in macOS coordinates: 0...180 is top semicircle)
+        let center = CGPoint(x: p.x, y: p.y + poleH - canopyR * 0.42)
+        let canopy = NSBezierPath()
+        canopy.move(to: CGPoint(x: center.x - canopyR, y: center.y))
+        canopy.appendArc(withCenter: center, radius: canopyR, startAngle: 180, endAngle: 0, clockwise: true)
+        canopy.close()
+        NSColor(calibratedRed: 0.88, green: 0.24, blue: 0.22, alpha: 0.94).setFill()
+        canopy.fill()
+
+        NSColor(calibratedRed: 0.98, green: 0.88, blue: 0.72, alpha: 0.92).setStroke()
+        canopy.lineWidth = 2.0 * scale
+        canopy.stroke()
+    }
+
+    private func drawCrumb(at p: CGPoint, scale: CGFloat) {
+        let s: CGFloat = 5 * scale
+        NSColor(calibratedRed: 0.56, green: 0.34, blue: 0.16, alpha: 1.0).setFill()
+        NSBezierPath(ovalIn: NSRect(x: p.x - s / 2, y: p.y, width: s, height: s * 0.8)).fill()
+    }
+
+    private func drawTreasure(_ tr: TreasureProp, at p: CGPoint, scale: CGFloat) {
+        let r: CGFloat = 9 * scale
+        switch tr.kind {
+        case .coin:
+            NSColor(calibratedRed: 1.0, green: 0.82, blue: 0.14, alpha: 1.0).setFill()
+            NSBezierPath(ovalIn: NSRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)).fill()
+            NSColor(calibratedRed: 0.82, green: 0.58, blue: 0.05, alpha: 1.0).setStroke()
+            NSBezierPath(ovalIn: NSRect(x: p.x - r * 0.65, y: p.y - r * 0.65, width: r * 1.3, height: r * 1.3)).stroke()
+        case .gem:
+            let path = NSBezierPath()
+            path.move(to: CGPoint(x: p.x, y: p.y + r))
+            path.line(to: CGPoint(x: p.x + r, y: p.y))
+            path.line(to: CGPoint(x: p.x, y: p.y - r))
+            path.line(to: CGPoint(x: p.x - r, y: p.y))
+            path.close()
+            NSColor(calibratedRed: 0.22, green: 0.86, blue: 0.98, alpha: 1.0).setFill()
+            path.fill()
+        case .clover:
+            NSColor(calibratedRed: 0.24, green: 0.78, blue: 0.32, alpha: 1.0).setFill()
+            let leaf: CGFloat = r * 0.72
+            NSBezierPath(ovalIn: NSRect(x: p.x - leaf, y: p.y, width: leaf, height: leaf)).fill()
+            NSBezierPath(ovalIn: NSRect(x: p.x, y: p.y, width: leaf, height: leaf)).fill()
+            NSBezierPath(ovalIn: NSRect(x: p.x - leaf * 0.5, y: p.y - leaf * 0.7, width: leaf, height: leaf)).fill()
+        }
+    }
+
+    private func drawBalloon(_ bal: BalloonProp, at p: CGPoint, scale: CGFloat) {
+        let colors: [NSColor] = [
+            NSColor(calibratedRed: 0.96, green: 0.28, blue: 0.36, alpha: 0.92),
+            NSColor(calibratedRed: 0.24, green: 0.66, blue: 0.98, alpha: 0.92),
+            NSColor(calibratedRed: 0.98, green: 0.78, blue: 0.20, alpha: 0.92),
+            NSColor(calibratedRed: 0.62, green: 0.42, blue: 0.95, alpha: 0.92)
+        ]
+        let color = colors[bal.colorIndex % colors.count]
+        let rx: CGFloat = 15 * scale
+        let ry: CGFloat = 19 * scale
+
+        let string = NSBezierPath()
+        string.lineWidth = 1.3
+        NSColor(calibratedWhite: 0.6, alpha: 0.8).setStroke()
+        string.move(to: CGPoint(x: p.x, y: p.y - ry))
+        string.curve(
+            to: CGPoint(x: p.x + CGFloat(sin(bal.phase) * 6), y: p.y - ry - 26 * scale),
+            controlPoint1: CGPoint(x: p.x - 5, y: p.y - ry - 10 * scale),
+            controlPoint2: CGPoint(x: p.x + 5, y: p.y - ry - 18 * scale)
+        )
+        string.stroke()
+
+        color.setFill()
+        NSBezierPath(ovalIn: NSRect(x: p.x - rx, y: p.y - ry, width: rx * 2, height: ry * 2)).fill()
+        NSColor(calibratedWhite: 1.0, alpha: 0.45).setFill()
+        NSBezierPath(ovalIn: NSRect(x: p.x - rx * 0.55, y: p.y + ry * 0.2, width: rx * 0.45, height: ry * 0.5)).fill()
+    }
+
+    private func drawTugRope(from a: CGPoint, to b: CGPoint, phase: Double) {
+        let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 8 + CGFloat(sin(phase) * 4))
+        let rope = NSBezierPath()
+        rope.lineWidth = 5.0
+        rope.lineCapStyle = .round
+        NSColor(calibratedRed: 0.78, green: 0.62, blue: 0.38, alpha: 1.0).setStroke()
+        rope.move(to: a)
+        rope.curve(to: b, controlPoint1: mid, controlPoint2: mid)
+        rope.stroke()
+
+        NSColor(calibratedRed: 0.88, green: 0.32, blue: 0.25, alpha: 1.0).setFill()
+        NSBezierPath(ovalIn: NSRect(x: b.x - 5, y: b.y - 5, width: 10, height: 10)).fill()
+    }
+
     private func drawParticle(_ particle: FloatingParticle, at p: CGPoint) {
         let alpha = CGFloat(max(0.0, 1.0 - (particle.age / particle.lifetime)))
         let text: String
@@ -205,6 +328,18 @@ final class WorldOverlayView: NSView {
         case .dust:
             NSColor(calibratedWhite: 0.75, alpha: alpha * 0.55).setFill()
             NSBezierPath(ovalIn: NSRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)).fill()
+            return
+        case .rainDrop:
+            NSColor(calibratedRed: 0.55, green: 0.78, blue: 1.0, alpha: 0.65).setStroke()
+            let drop = NSBezierPath()
+            drop.lineWidth = 1.4
+            drop.move(to: p)
+            drop.line(to: CGPoint(x: p.x - 2.5, y: p.y - 11))
+            drop.stroke()
+            return
+        case .snowflake:
+            NSColor(calibratedWhite: 1.0, alpha: 0.85).setFill()
+            NSBezierPath(ovalIn: NSRect(x: p.x - 2.5, y: p.y - 2.5, width: 5, height: 5)).fill()
             return
         }
         let attrs: [NSAttributedString.Key: Any] = [

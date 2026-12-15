@@ -7,6 +7,9 @@ on:
       - main
       - master
 
+permissions:
+  contents: write
+
 jobs:
   build-macos:
     runs-on: macos-latest
@@ -23,3 +26,13 @@ jobs:
           name: MiniFilip-macOS
           path: macos/dist/MiniFilip.dmg
           if-no-files-found: error
+
+      - name: Publish MiniFilip.dmg to latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest macos/dist/MiniFilip.dmg --clobber
+          else
+            gh release create latest macos/dist/MiniFilip.dmg --title "Mini Filip (Latest)" --notes "Automatic latest build for Windows & macOS."
+          fi

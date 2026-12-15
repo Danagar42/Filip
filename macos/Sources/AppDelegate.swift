@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var petView: PetCanvasView!
 
     private var engine: PetEngine!
+    private let weatherService = WeatherService()
+    private var weatherTimer: Timer?
     private var timer: Timer?
     private var lastTick: TimeInterval = ProcessInfo.processInfo.systemUptime
     private var escMonitor: Any?
@@ -77,12 +79,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+
+        if engine.settings.autoWeather {
+            refreshWeather(force: true)
+        }
+        let wt = Timer(timeInterval: 1800.0, repeats: true) { [weak self] _ in
+            guard let self = self, self.engine.settings.autoWeather else { return }
+            self.refreshWeather(force: false)
+        }
+        RunLoop.main.add(wt, forMode: .common)
+        weatherTimer = wt
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         engine?.needs.save()
         engine?.settings.save()
         timer?.invalidate()
+        weatherTimer?.invalidate()
         if let m = escMonitor {
             NSEvent.removeMonitor(m)
         }
@@ -172,13 +185,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addToggleItem(to: toysMenu, title: Strings.menuOrangeBed, checked: engine.settings.showBed, action: #selector(toggleBed))
         addToggleItem(to: toysMenu, title: Strings.menuFoodBowl, checked: engine.settings.showFoodBowl, action: #selector(toggleFoodBowl))
         addToggleItem(to: toysMenu, title: Strings.menuWaterBowl, checked: engine.settings.showWaterBowl, action: #selector(toggleWaterBowl))
+        addToggleItem(to: toysMenu, title: Strings.menuRainUmbrella, checked: engine.showUmbrella, action: #selector(toggleUmbrella))
         toysMenu.addItem(.separator())
         addActionItem(to: toysMenu, title: Strings.menuFeedNow, action: #selector(feedNow))
         toysMenu.addItem(.separator())
+        addActionItem(to: toysMenu, title: Strings.menuSpawnBalloon, action: #selector(spawnBalloon))
         addActionItem(to: toysMenu, title: Strings.menuThrowBall, action: #selector(throwBall))
         addActionItem(to: toysMenu, title: Strings.menuThrowBone, action: #selector(throwBone))
         addActionItem(to: toysMenu, title: Strings.menuSpawnButterfly, action: #selector(spawnButterfly))
         addActionItem(to: toysMenu, title: Strings.menuSpawnFirefly, action: #selector(spawnFirefly))
+        addActionItem(to: toysMenu, title: Strings.menuTugOfWar, action: #selector(startTugOfWar))
         addToggleItem(to: toysMenu, title: Strings.menuLaserPointer, checked: engine.laserActive, action: #selector(toggleLaser))
         toysMenu.addItem(.separator())
         addActionItem(to: toysMenu, title: Strings.menuClearToys, action: #selector(clearToys))
@@ -229,6 +245,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let settingsMenu = NSMenu()
         addToggleItem(to: settingsMenu, title: Strings.optAutonomousLife, checked: engine.settings.autonomousLife, action: #selector(toggleAutonomous))
         addToggleItem(to: settingsMenu, title: Strings.optHotDay, checked: engine.settings.hotDayMode, action: #selector(toggleHotDay))
+        let weatherTitle: String
+        if engine.settings.autoWeather, let w = engine.weather {
+            weatherTitle = Strings.formatAutoWeatherMenu(tempC: w.temperatureC, isRaining: w.isRaining, isSnowing: w.isSnowing)
+        } else {
+            weatherTitle = Strings.optAutoWeather
+        }
+        addToggleItem(to: settingsMenu, title: weatherTitle, checked: engine.settings.autoWeather, action: #selector(toggleAutoWeather))
         addToggleItem(to: settingsMenu, title: Strings.optThoughtBubbles, checked: engine.settings.thoughtBubbles, action: #selector(toggleThoughts))
         settingsMenu.addItem(.separator())
         addActionItem(to: settingsMenu, title: Strings.optLanguage, action: #selector(toggleLanguage))
@@ -267,13 +290,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleBed() { engine.settings.showBed.toggle(); engine.settings.save() }
     @objc private func toggleFoodBowl() { engine.settings.showFoodBowl.toggle(); engine.settings.save() }
     @objc private func toggleWaterBowl() { engine.settings.showWaterBowl.toggle(); engine.settings.save() }
+    @objc private func toggleUmbrella() { engine.toggleUmbrella() }
     @objc private func feedNow() { engine.feedNow(screen: currentScreen) }
+    @objc private func spawnBalloon() { engine.spawnBalloon(screen: currentScreen) }
     @objc private func throwBall() { engine.throwToy(kind: .ball, screen: currentScreen) }
     @objc private func throwBone() { engine.throwToy(kind: .bone, screen: currentScreen) }
     @objc private func spawnButterfly() { engine.spawnBug(kind: .butterfly, screen: currentScreen) }
     @objc private func spawnFirefly() { engine.spawnBug(kind: .firefly, screen: currentScreen) }
+    @objc private func startTugOfWar() { engine.startTugOfWar(screen: currentScreen, mouse: NSEvent.mouseLocation) }
     @objc private func toggleLaser() { engine.toggleLaser(mouse: NSEvent.mouseLocation) }
     @objc private func clearToys() { engine.clearToys() }
+
+    private func refreshWeather(force: Bool) {
+        weatherService.fetchIfNeeded(force: force) { [weak self] snap in
+            self?.engine.applyWeather(snap)
+        }
+    }
 
     @objc private func triggerAction(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let st = PetState(rawValue: raw) else { return }
@@ -288,6 +320,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleAutonomous() { engine.settings.autonomousLife.toggle(); engine.settings.save() }
     @objc private func toggleHotDay() { engine.settings.hotDayMode.toggle(); engine.settings.save() }
+    @objc private func toggleAutoWeather() {
+        engine.settings.autoWeather.toggle()
+        engine.settings.save()
+        if engine.settings.autoWeather {
+            refreshWeather(force: true)
+        }
+    }
     @objc private func toggleThoughts() { engine.settings.thoughtBubbles.toggle(); engine.settings.save() }
     @objc private func toggleLanguage() { Strings.useEnglish.toggle() }
 

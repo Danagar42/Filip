@@ -38,6 +38,18 @@ enum Strings {
         useEnglish ? "Water Bowl" : "Миска з водою"
     }
 
+    static var menuRainUmbrella: String {
+        useEnglish ? "Rain Umbrella" : "Парасолька від дощу"
+    }
+
+    static var menuSpawnBalloon: String {
+        useEnglish ? "Spawn Balloon (Volleyball)" : "Запустити кульку (волейбол)"
+    }
+
+    static var menuTugOfWar: String {
+        useEnglish ? "Tug-of-War Rope" : "Перетягування канату"
+    }
+
     static var menuFeedNow: String {
         useEnglish ? "Feed Now" : "Погодувати зараз"
     }
@@ -91,6 +103,21 @@ enum Strings {
 
     static var optHotDay: String {
         useEnglish ? "Hot Day Mode (Heat & Panting)" : "Режим спеки (втома та задишка)"
+    }
+
+    static var optAutoWeather: String {
+        useEnglish ? "Auto Weather (Open-Meteo)" : "Авто-погода (Open-Meteo)"
+    }
+
+    static func formatAutoWeatherMenu(tempC: Double, isRaining: Bool, isSnowing: Bool) -> String {
+        let rounded = Int(round(tempC))
+        let tempStr = (rounded > 0 ? "+" : "") + "\(rounded)°C"
+        if useEnglish {
+            if isSnowing { return "Auto Weather: snow \(tempStr)" }
+            return isRaining ? "Auto Weather: rain \(tempStr)" : "Auto Weather: \(tempStr)"
+        }
+        if isSnowing { return "Авто-погода: сніг \(tempStr)" }
+        return isRaining ? "Авто-погода: дощ \(tempStr)" : "Авто-погода: \(tempStr)"
     }
 
     static var optThoughtBubbles: String {
