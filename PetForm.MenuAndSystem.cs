@@ -276,6 +276,16 @@ namespace FrenchiePet
             };
             optsMenu.DropDownItems.Add(_fullscreenMenuItem);
 
+            _autoUpdateMenuItem = new ToolStripMenuItem(Strings.OptAutoUpdate);
+            _autoUpdateMenuItem.CheckOnClick = true;
+            _autoUpdateMenuItem.Checked = _settings.AutoUpdate;
+            _autoUpdateMenuItem.CheckedChanged += delegate
+            {
+                _settings.AutoUpdate = _autoUpdateMenuItem.Checked;
+                _settings.Save();
+            };
+            optsMenu.DropDownItems.Add(_autoUpdateMenuItem);
+
             _startupMenuItem = new ToolStripMenuItem(Strings.OptStartup);
             _startupMenuItem.CheckOnClick = true;
             _startupMenuItem.Checked = PetSettings.IsStartupEnabled();
@@ -287,10 +297,51 @@ namespace FrenchiePet
             menu.Items.Add(optsMenu);
 
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(Strings.MenuCheckUpdates, null, delegate { StartUpdateCheck(true); });
             menu.Items.Add(Strings.MenuHowToPlay, null, delegate { ShowWelcomeCard(); });
             menu.Items.Add(Strings.MenuExit, null, delegate { Close(); });
 
             return menu;
+        }
+
+        private void StartUpdateCheck(bool isManual)
+        {
+            AutoUpdater.CheckAndApplyAsync(
+                isManual,
+                delegate(string message)
+                {
+                    if (IsDisposed || !IsHandleCreated) return;
+                    try
+                    {
+                        BeginInvoke((MethodInvoker)delegate
+                        {
+                            if (!IsDisposed && _trayIcon != null)
+                            {
+                                _trayIcon.ShowBalloonTip(3000, Strings.PetName, message, ToolTipIcon.Info);
+                            }
+                        });
+                    }
+                    catch
+                    {
+                    }
+                },
+                delegate
+                {
+                    if (IsDisposed || !IsHandleCreated) return;
+                    try
+                    {
+                        BeginInvoke((MethodInvoker)delegate
+                        {
+                            if (!IsDisposed)
+                            {
+                                Close();
+                            }
+                        });
+                    }
+                    catch
+                    {
+                    }
+                });
         }
 
         private void ShowWelcomeCard()

@@ -1,0 +1,45 @@
+name: Release Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and test FrenchiePet.exe
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File build.ps1
+
+      - name: Generate version.json
+        shell: powershell
+        run: |
+          $hash = (Get-FileHash -Path "FrenchiePet.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $payload = @{ sha256 = $hash; commit = $env:GITHUB_SHA.Substring(0, 7) } | ConvertTo-Json -Compress
+          [System.IO.File]::WriteAllText("$PWD\version.json", $payload, [System.Text.UTF8Encoding]::new($false))
+          Write-Host "version.json -> $payload"
+
+      - name: Publish to rolling latest release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Continue"
+          gh release view latest > $null 2>&1
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload latest FrenchiePet.exe version.json --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Failed to upload release assets" }
+          } else {
+            gh release create latest FrenchiePet.exe version.json --title "Mini Filip (Latest)" --notes "Automatic latest build for Windows."
+            if ($LASTEXITCODE -ne 0) { throw "Failed to create release" }
+          }

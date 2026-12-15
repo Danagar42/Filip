@@ -99,6 +99,13 @@ namespace FrenchiePet
         [DataMember] public bool DesktopReactions = true;
         [DataMember] public bool BreakReminders = true;
         [DataMember] public bool ShowThoughtBubbles = true;
+        [DataMember] public bool DisableAutoUpdate = false;
+
+        public bool AutoUpdate
+        {
+            get { return !DisableAutoUpdate; }
+            set { DisableAutoUpdate = !value; }
+        }
         [DataMember] public bool HasWeatherCoords = false;
         [DataMember] public double WeatherLat = 0.0;
         [DataMember] public double WeatherLon = 0.0;

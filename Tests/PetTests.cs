@@ -30,6 +30,7 @@ namespace FrenchiePet.Tests
             TestHorizontalScreenWrap();
             TestTugOfWarAndWindowHideSeek();
             TestNightFireflies();
+            TestAutoUpdaterHelpers();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -652,6 +653,22 @@ namespace FrenchiePet.Tests
             {
                 Strings.UseEnglish = prevEng;
             }
+        }
+
+        private static void TestAutoUpdaterHelpers()
+        {
+            string validHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+            Assert(AutoUpdater.IsValidSha256(validHash), "IsValidSha256 accepts 64-char hex");
+            Assert(!AutoUpdater.IsValidSha256("abc"), "IsValidSha256 rejects short string");
+            Assert(!AutoUpdater.IsValidSha256("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"), "IsValidSha256 rejects non-hex");
+
+            string emptySha = AutoUpdater.ComputeBytesSha256(new byte[0]);
+            Assert(string.Equals(emptySha, validHash, StringComparison.OrdinalIgnoreCase), "ComputeBytesSha256 matches empty SHA-256");
+
+            string json = "{\"sha256\":\"" + validHash + "\",\"commit\":\"9d0fea8\"}";
+            ReleaseVersionManifest manifest = AutoUpdater.ParseManifest(json);
+            Assert(manifest != null && manifest.Sha256 == validHash && manifest.Commit == "9d0fea8", "ParseManifest parses sha256 and commit");
+            Assert(AutoUpdater.ParseManifest("not-json") == null, "ParseManifest returns null for invalid json");
         }
     }
 }

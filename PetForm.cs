@@ -56,6 +56,7 @@ namespace FrenchiePet
         private ToolStripMenuItem _desktopReactionsMenuItem;
         private ToolStripMenuItem _breakRemindersMenuItem;
         private ToolStripMenuItem _thoughtBubblesMenuItem;
+        private ToolStripMenuItem _autoUpdateMenuItem;
         private ToolStripMenuItem _startupMenuItem;
         private ToolStripMenuItem _laserMenuItem;
         private ToolStripMenuItem _size1xItem;
@@ -399,6 +400,11 @@ namespace FrenchiePet
             _tickTimer.Interval = 30;
             _tickTimer.Tick += OnTick;
             _tickTimer.Start();
+
+            if (_settings.AutoUpdate)
+            {
+                StartUpdateCheck(false);
+            }
         }
 
         private float PhysicsScale

@@ -133,7 +133,12 @@ namespace FrenchiePet
         public static string OptBreakReminders { get { return UseEnglish ? "Break Reminders (Pomodoro && Late Night)" : "Турбота про перерви (90 хв і ніч)"; } }
         public static string OptThoughtBubbles { get { return UseEnglish ? "Thought Bubbles (Wants)" : "Хмарки думок (чого хоче)"; } }
         public static string OptFullscreenPause { get { return UseEnglish ? "Auto-Pause in Fullscreen" : "Пауза в повноекранному режимі"; } }
+        public static string OptAutoUpdate { get { return UseEnglish ? "Auto-Update on Startup" : "Авто-оновлення при старті"; } }
         public static string OptStartup { get { return UseEnglish ? "Start with Windows" : "Запускати разом із Windows"; } }
+        public static string MenuCheckUpdates { get { return UseEnglish ? "Check for Updates..." : "Перевірити оновлення..."; } }
+        public static string UpdateInstalling { get { return UseEnglish ? "New version found! Updating Mini Filip..." : "Знайдено нову версію! Оновлюю Міні Філіпа..."; } }
+        public static string UpdateUpToDate { get { return UseEnglish ? "Mini Filip is already up to date." : "У вас уже найновіша версія Міні Філіпа."; } }
+        public static string UpdateFailed { get { return UseEnglish ? "Could not check for updates right now." : "Не вдалося перевірити оновлення."; } }
         public static string MenuHowToPlay { get { return UseEnglish ? "How to Play with Mini Filip..." : "Як гратися з Міні Філіпом..."; } }
         public static string MenuExit { get { return UseEnglish ? "Exit" : "Вихід"; } }
 

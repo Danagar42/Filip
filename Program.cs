@@ -15,8 +15,25 @@ namespace FrenchiePet
         private const int MaxCrashLogsPerSession = 50;
 
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
+            bool isRestartAfterUpdate = false;
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (string.Equals(args[i], "--updated", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(args[i], "--no-update", StringComparison.OrdinalIgnoreCase))
+                    {
+                        AutoUpdater.SkipStartupCheck = true;
+                        if (string.Equals(args[i], "--updated", StringComparison.OrdinalIgnoreCase))
+                        {
+                            isRestartAfterUpdate = true;
+                        }
+                    }
+                }
+            }
+
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e)
             {
@@ -28,38 +45,55 @@ namespace FrenchiePet
             };
 
             bool createdNew;
-            using (Mutex singleInstanceMutex = new Mutex(true, @"Local\FrenchieDesktopPet_SingleInstance", out createdNew))
+            using (Mutex singleInstanceMutex = new Mutex(false, @"Local\FrenchieDesktopPet_SingleInstance", out createdNew))
             {
-                if (!createdNew)
+                bool acquired = false;
+                try
+                {
+                    acquired = singleInstanceMutex.WaitOne(isRestartAfterUpdate ? 4000 : 0, false);
+                }
+                catch (AbandonedMutexException)
+                {
+                    acquired = true;
+                }
+
+                if (!acquired)
                 {
                     return;
                 }
 
-                NativeMethods.EnablePerMonitorDpiV2();
-
-                Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);
-
-                using (Bitmap sheet = LoadSpriteSheet())
+                try
                 {
-                    if (sheet == null)
-                    {
-                        MessageBox.Show(
-                            Strings.MissingSpriteSheet,
-                            Strings.PetName,
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Error);
-                        return;
-                    }
+                    NativeMethods.EnablePerMonitorDpiV2();
 
-                    using (SpriteAtlas atlas = new SpriteAtlas(sheet))
+                    Application.EnableVisualStyles();
+                    Application.SetCompatibleTextRenderingDefault(false);
+
+                    using (Bitmap sheet = LoadSpriteSheet())
                     {
-                        sheet.Dispose();
-                        using (PetForm form = new PetForm(atlas))
+                        if (sheet == null)
                         {
-                            Application.Run(form);
+                            MessageBox.Show(
+                                Strings.MissingSpriteSheet,
+                                Strings.PetName,
+                                MessageBoxButtons.OK,
+                                MessageBoxIcon.Error);
+                            return;
+                        }
+
+                        using (SpriteAtlas atlas = new SpriteAtlas(sheet))
+                        {
+                            sheet.Dispose();
+                            using (PetForm form = new PetForm(atlas))
+                            {
+                                Application.Run(form);
+                            }
                         }
                     }
+                }
+                finally
+                {
+                    try { singleInstanceMutex.ReleaseMutex(); } catch { }
                 }
             }
         }
