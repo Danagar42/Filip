@@ -11,7 +11,7 @@ on:
       - 'Оригінальні фото/**'
 
 concurrency:
-  group: release-latest
+  group: release-windows
   cancel-in-progress: false
 
 permissions:

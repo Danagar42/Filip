@@ -11,7 +11,7 @@ on:
       - 'Оригінальні фото/**'
 
 concurrency:
-  group: release-latest
+  group: build-macos
   cancel-in-progress: false
 
 permissions:
