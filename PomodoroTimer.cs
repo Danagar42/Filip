@@ -13,7 +13,8 @@ namespace FrenchiePet
     {
         None = 0,
         WorkFinished = 1,
-        BreakFinished = 2
+        BreakFinished = 2,
+        BreakFinishedRestarting = 3
     }
 
     internal sealed class PomodoroTimer
@@ -22,16 +23,38 @@ namespace FrenchiePet
         public double RemainingMs { get; private set; }
         public int WorkMinutes { get; private set; }
         public int BreakMinutes { get; private set; }
+        public bool AutoRepeat { get; set; }
+        public int CompletedSessions { get; private set; }
 
         public bool IsActive
         {
             get { return Phase != PomodoroPhase.Inactive; }
         }
 
+        public double PhaseProgressRatio
+        {
+            get
+            {
+                if (Phase == PomodoroPhase.Inactive) return 0.0;
+                double totalMs = (Phase == PomodoroPhase.Working ? WorkMinutes : BreakMinutes) * 60.0 * 1000.0;
+                if (totalMs <= 0) return 0.0;
+                double done = 1.0 - (RemainingMs / totalMs);
+                if (done < 0.0) return 0.0;
+                if (done > 1.0) return 1.0;
+                return done;
+            }
+        }
+
         public void Start(int workMinutes, int breakMinutes)
+        {
+            Start(workMinutes, breakMinutes, false);
+        }
+
+        public void Start(int workMinutes, int breakMinutes, bool autoRepeat)
         {
             WorkMinutes = workMinutes < 1 ? 1 : workMinutes;
             BreakMinutes = breakMinutes < 1 ? 1 : breakMinutes;
+            AutoRepeat = autoRepeat;
             Phase = PomodoroPhase.Working;
             RemainingMs = WorkMinutes * 60.0 * 1000.0;
         }
@@ -60,6 +83,14 @@ namespace FrenchiePet
                 Phase = PomodoroPhase.Break;
                 RemainingMs = BreakMinutes * 60.0 * 1000.0;
                 return PomodoroEvent.WorkFinished;
+            }
+
+            CompletedSessions++;
+            if (AutoRepeat)
+            {
+                Phase = PomodoroPhase.Working;
+                RemainingMs = WorkMinutes * 60.0 * 1000.0;
+                return PomodoroEvent.BreakFinishedRestarting;
             }
 
             Phase = PomodoroPhase.Inactive;

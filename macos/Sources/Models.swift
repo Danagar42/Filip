@@ -57,18 +57,80 @@ enum PetState: String, CaseIterable {
     case waitingForFood = "WaitingForFood"
 }
 
+// MARK: - Shared Balance Config (matches balance.json)
+
+struct PetBalanceConfig: Codable {
+    var energyDefault: Double = 82.0
+    var hungerDefault: Double = 22.0
+    var lonelinessDefault: Double = 18.0
+    var sleepEnergyPerSec: Double = 1.35
+    var sleepHungerPerSec: Double = 0.008
+    var activeEnergyDrainPerSec: Double = 0.45
+    var activeHotDayDrainPerSec: Double = 0.72
+    var zoomiesDrainMultiplier: Double = 1.55
+    var activeHungerPerSec: Double = 0.042
+    var walkEnergyDrainPerSec: Double = 0.14
+    var playEnergyDrainPerSec: Double = 0.24
+    var hotDayWalkMultiplier: Double = 1.35
+    var walkHungerPerSec: Double = 0.025
+    var idleEnergyRegenPerSec: Double = 0.08
+    var idleHungerPerSec: Double = 0.015
+    var lonelinessDecaySocialPerSec: Double = 0.60
+    var lonelinessRisePerSec: Double = 0.022
+    var offlineMaxHours: Double = 48.0
+    var offlineEnergyPerHour: Double = 12.0
+    var offlineHungerPerHour: Double = 8.5
+    var offlineLonelinessPerHour: Double = 7.5
+    var feedBiteHungerDelta: Double = 24.0
+    var feedBiteEnergyDelta: Double = 6.0
+    var mealFinishedHungerDelta: Double = 8.0
+    var crumbHungerDelta: Double = 5.0
+    var drinkEnergyDelta: Double = 10.0
+    var bondDaysDivisor: Double = 14.0
+    var bondInteractionsDivisor: Double = 60.0
+    var bondDaysWeight: Double = 0.45
+    var bondInteractionsWeight: Double = 0.55
+    var pomodoroDefaultWorkMinutes: Int = 25
+    var pomodoroDefaultBreakMinutes: Int = 5
+
+    static let current: PetBalanceConfig = {
+        if let url = Bundle.main.url(forResource: "balance", withExtension: "json"),
+           let data = try? Data(contentsOf: url),
+           let decoded = try? JSONDecoder().decode(PetBalanceConfig.self, from: data) {
+            return decoded
+        }
+        return PetBalanceConfig()
+    }()
+}
+
 // MARK: - Pet Needs & Bond
 
 struct PetNeeds {
-    var hunger: Double = 85.0   // 0 (starving) ... 100 (full)
-    var energy: Double = 90.0   // 0 (exhausted) ... 100 (energetic)
-    var social: Double = 80.0   // 0 (lonely) ... 100 (content)
-    var bond: Double = 15.0     // 0 ... 100
+    // Windows-aligned semantics:
+    // energy: 0 (exhausted) ... 100 (rested)
+    // hunger: 0 (full) ... 100 (starving)  [kept in internal storage, converted cleanly]
+    // Note: legacy macOS keys used 100=full for hunger and 100=content for social;
+    // we keep the public property names `hunger` (0=starving..100=full) and `social` (0=lonely..100=content)
+    // so existing PetEngine/UI checks remain intact while using shared balance.json rates.
+    var hunger: Double = 100.0 - PetBalanceConfig.current.hungerDefault
+    var energy: Double = PetBalanceConfig.current.energyDefault
+    var social: Double = 100.0 - PetBalanceConfig.current.lonelinessDefault
+    var bond: Double = 15.0
+    var petsCount: Int = 0
+    var mealsFed: Int = 0
+    var toysPlayed: Int = 0
+    var firstMetTimestamp: TimeInterval = Date().timeIntervalSince1970
+    var lastSeenTimestamp: TimeInterval = Date().timeIntervalSince1970
 
     private static let hungerKey = "MiniFilip.Needs.Hunger"
     private static let energyKey = "MiniFilip.Needs.Energy"
     private static let socialKey = "MiniFilip.Needs.Social"
     private static let bondKey = "MiniFilip.Needs.Bond"
+    private static let petsCountKey = "MiniFilip.Needs.PetsCount"
+    private static let mealsFedKey = "MiniFilip.Needs.MealsFed"
+    private static let toysPlayedKey = "MiniFilip.Needs.ToysPlayed"
+    private static let firstMetKey = "MiniFilip.Needs.FirstMetUtc"
+    private static let lastSeenKey = "MiniFilip.Needs.LastSeenUtc"
 
     mutating func load() {
         let d = UserDefaults.standard
@@ -78,6 +140,21 @@ struct PetNeeds {
             social = clamp(d.double(forKey: Self.socialKey))
             bond = clamp(d.double(forKey: Self.bondKey))
         }
+        if d.object(forKey: Self.petsCountKey) != nil { petsCount = max(0, d.integer(forKey: Self.petsCountKey)) }
+        if d.object(forKey: Self.mealsFedKey) != nil { mealsFed = max(0, d.integer(forKey: Self.mealsFedKey)) }
+        if d.object(forKey: Self.toysPlayedKey) != nil { toysPlayed = max(0, d.integer(forKey: Self.toysPlayedKey)) }
+        if d.object(forKey: Self.firstMetKey) != nil {
+            firstMetTimestamp = d.double(forKey: Self.firstMetKey)
+        } else {
+            firstMetTimestamp = Date().timeIntervalSince1970
+            d.set(firstMetTimestamp, forKey: Self.firstMetKey)
+        }
+        if d.object(forKey: Self.lastSeenKey) != nil {
+            let lastSeen = d.double(forKey: Self.lastSeenKey)
+            let elapsed = Date().timeIntervalSince1970 - lastSeen
+            applyOfflineTime(elapsedSeconds: elapsed)
+        }
+        recomputeBond()
     }
 
     func save() {
@@ -86,57 +163,90 @@ struct PetNeeds {
         d.set(energy, forKey: Self.energyKey)
         d.set(social, forKey: Self.socialKey)
         d.set(bond, forKey: Self.bondKey)
+        d.set(petsCount, forKey: Self.petsCountKey)
+        d.set(mealsFed, forKey: Self.mealsFedKey)
+        d.set(toysPlayed, forKey: Self.toysPlayedKey)
+        d.set(firstMetTimestamp, forKey: Self.firstMetKey)
+        d.set(Date().timeIntervalSince1970, forKey: Self.lastSeenKey)
+    }
+
+    mutating func applyOfflineTime(elapsedSeconds: Double) {
+        guard elapsedSeconds > 10.0 else { return }
+        let cfg = PetBalanceConfig.current
+        let hours = min(cfg.offlineMaxHours, elapsedSeconds / 3600.0)
+        energy = min(94.0, clamp(energy + cfg.offlineEnergyPerHour * hours))
+        hunger = max(12.0, clamp(hunger - cfg.offlineHungerPerHour * hours))
+        social = max(5.0, clamp(social - cfg.offlineLonelinessPerHour * hours))
     }
 
     mutating func tick(dt: Double, state: PetState, hotDayMode: Bool) {
-        let hungerRate = (state == .run || state == .zoomies || state == .fetching || state == .laserChase) ? 0.35 : 0.14
-        hunger = clamp(hunger - hungerRate * dt)
-
-        let heatMult = hotDayMode ? 1.55 : 1.0
+        let cfg = PetBalanceConfig.current
         switch state {
         case .sleep, .sleepFloor:
-            energy = clamp(energy + 1.8 * dt)
-        case .sit, .idle:
-            energy = clamp(energy + 0.12 * dt)
-        case .run, .zoomies, .fetching, .laserChase, .butterflyHunt:
-            energy = clamp(energy - 0.55 * heatMult * dt)
+            energy = clamp(energy + cfg.sleepEnergyPerSec * dt)
+            hunger = clamp(hunger - cfg.sleepHungerPerSec * dt)
+        case .run, .zoomies, .fetching, .laserChase, .butterflyHunt, .jump:
+            let zoomMult = (state == .zoomies) ? cfg.zoomiesDrainMultiplier : 1.0
+            let drain = (hotDayMode ? cfg.activeHotDayDrainPerSec : cfg.activeEnergyDrainPerSec) * zoomMult
+            energy = clamp(energy - drain * dt)
+            hunger = clamp(hunger - cfg.activeHungerPerSec * dt)
+        case .walk, .play:
+            let baseDrain = (state == .play) ? cfg.playEnergyDrainPerSec : cfg.walkEnergyDrainPerSec
+            let drain = baseDrain * (hotDayMode ? cfg.hotDayWalkMultiplier : 1.0)
+            energy = clamp(energy - drain * dt)
+            hunger = clamp(hunger - cfg.walkHungerPerSec * dt)
         default:
-            energy = clamp(energy - 0.12 * heatMult * dt)
+            energy = clamp(energy + cfg.idleEnergyRegenPerSec * dt)
+            hunger = clamp(hunger - cfg.idleHungerPerSec * dt)
         }
 
         switch state {
-        case .play, .fetching, .laserChase, .curiousCursor:
-            social = clamp(social + 0.5 * dt)
+        case .play, .fetching, .laserChase, .curiousCursor, .greeting, .butterflyHunt, .zoomies:
+            social = clamp(social + cfg.lonelinessDecaySocialPerSec * dt)
         case .sleep, .sleepFloor:
-            social = clamp(social - 0.03 * dt)
+            break
         default:
-            social = clamp(social - 0.10 * dt)
+            social = clamp(social - cfg.lonelinessRisePerSec * dt)
         }
     }
 
     mutating func onPetted() {
+        petsCount += 1
         social = clamp(social + 14.0)
-        bond = clamp(bond + 1.5)
+        recomputeBond()
         save()
     }
 
     mutating func onFed() {
-        hunger = clamp(hunger + 38.0)
+        let cfg = PetBalanceConfig.current
+        mealsFed += 1
+        hunger = clamp(hunger + cfg.feedBiteHungerDelta + cfg.mealFinishedHungerDelta)
+        energy = clamp(energy + cfg.feedBiteEnergyDelta)
         social = clamp(social + 6.0)
-        bond = clamp(bond + 1.0)
+        recomputeBond()
         save()
     }
 
     mutating func onDrank() {
-        energy = clamp(energy + 12.0)
-        hunger = clamp(hunger + 5.0)
+        let cfg = PetBalanceConfig.current
+        energy = clamp(energy + cfg.drinkEnergyDelta)
+        hunger = clamp(hunger + cfg.crumbHungerDelta)
         save()
     }
 
     mutating func onFetchComplete() {
+        toysPlayed += 1
         social = clamp(social + 18.0)
-        bond = clamp(bond + 2.0)
+        recomputeBond()
         save()
+    }
+
+    mutating func recomputeBond() {
+        let cfg = PetBalanceConfig.current
+        let days = max(1, Int(floor((Date().timeIntervalSince1970 - firstMetTimestamp) / 86400.0)) + 1)
+        let dayScore = min(1.0, Double(days - 1) / max(1.0, cfg.bondDaysDivisor))
+        let interactionScore = min(1.0, Double(petsCount + mealsFed * 2 + toysPlayed * 2) / max(1.0, cfg.bondInteractionsDivisor))
+        bond = clamp((dayScore * cfg.bondDaysWeight + interactionScore * cfg.bondInteractionsWeight) * 100.0)
     }
 
     var hungerTag: String {
@@ -179,6 +289,8 @@ struct PetSettings {
     var showBed: Bool = true
     var showFoodBowl: Bool = true
     var showWaterBowl: Bool = true
+    var pauseInCalls: Bool = true
+    var pomodoroAutoRepeat: Bool = false
 
     private static let scaleKey = "MiniFilip.Scale"
     private static let chaseKey = "MiniFilip.ChaseCursor"
@@ -189,6 +301,8 @@ struct PetSettings {
     private static let bedKey = "MiniFilip.ShowBed"
     private static let foodKey = "MiniFilip.ShowFoodBowl"
     private static let waterKey = "MiniFilip.ShowWaterBowl"
+    private static let pauseCallsKey = "MiniFilip.PauseInCalls"
+    private static let pomodoroRepeatKey = "MiniFilip.PomodoroAutoRepeat"
 
     mutating func load() {
         let d = UserDefaults.standard
@@ -204,6 +318,8 @@ struct PetSettings {
         if d.object(forKey: Self.bedKey) != nil { showBed = d.bool(forKey: Self.bedKey) }
         if d.object(forKey: Self.foodKey) != nil { showFoodBowl = d.bool(forKey: Self.foodKey) }
         if d.object(forKey: Self.waterKey) != nil { showWaterBowl = d.bool(forKey: Self.waterKey) }
+        if d.object(forKey: Self.pauseCallsKey) != nil { pauseInCalls = d.bool(forKey: Self.pauseCallsKey) }
+        if d.object(forKey: Self.pomodoroRepeatKey) != nil { pomodoroAutoRepeat = d.bool(forKey: Self.pomodoroRepeatKey) }
     }
 
     func save() {
@@ -217,6 +333,76 @@ struct PetSettings {
         d.set(showBed, forKey: Self.bedKey)
         d.set(showFoodBowl, forKey: Self.foodKey)
         d.set(showWaterBowl, forKey: Self.waterKey)
+        d.set(pauseInCalls, forKey: Self.pauseCallsKey)
+        d.set(pomodoroAutoRepeat, forKey: Self.pomodoroRepeatKey)
+    }
+}
+
+// MARK: - Pomodoro Timer
+
+enum PomodoroPhase {
+    case inactive
+    case working
+    case onBreak
+}
+
+enum PomodoroEvent {
+    case none
+    case workFinished
+    case breakFinished
+    case breakFinishedRestarting
+}
+
+struct PomodoroTimer {
+    private(set) var phase: PomodoroPhase = .inactive
+    private(set) var remainingSeconds: Double = 0
+    private(set) var workMinutes: Int = 25
+    private(set) var breakMinutes: Int = 5
+    private(set) var completedSessions: Int = 0
+    var autoRepeat: Bool = false
+
+    var isActive: Bool { phase != .inactive }
+
+    mutating func start(workMinutes: Int, breakMinutes: Int, autoRepeat: Bool) {
+        self.workMinutes = max(1, workMinutes)
+        self.breakMinutes = max(1, breakMinutes)
+        self.autoRepeat = autoRepeat
+        self.phase = .working
+        self.remainingSeconds = Double(self.workMinutes) * 60.0
+    }
+
+    mutating func stop() {
+        phase = .inactive
+        remainingSeconds = 0
+    }
+
+    mutating func update(dt: Double) -> PomodoroEvent {
+        guard phase != .inactive, dt > 0 else { return .none }
+        remainingSeconds -= dt
+        guard remainingSeconds <= 0 else { return .none }
+
+        if phase == .working {
+            phase = .onBreak
+            remainingSeconds = Double(breakMinutes) * 60.0
+            return .workFinished
+        }
+
+        completedSessions += 1
+        if autoRepeat {
+            phase = .working
+            remainingSeconds = Double(workMinutes) * 60.0
+            return .breakFinishedRestarting
+        }
+
+        phase = .inactive
+        remainingSeconds = 0
+        return .breakFinished
+    }
+
+    func formatRemaining() -> String {
+        guard phase != .inactive, remainingSeconds > 0 else { return "00:00" }
+        let total = max(0, Int(ceil(remainingSeconds)))
+        return String(format: "%02d:%02d", total / 60, total % 60)
     }
 }
 

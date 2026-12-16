@@ -20,6 +20,8 @@ final class PetEngine {
     private var walkTargetX: CGFloat? = nil
 
     var quietMode: Bool = false
+    var sleepingFromCall: Bool = false
+    var pomodoro = PomodoroTimer()
     var laserActive: Bool = false
     var laserPoint: CGPoint = .zero
 
@@ -109,6 +111,21 @@ final class PetEngine {
         if needsSaveAccum >= 10.0 {
             needsSaveAccum = 0
             needs.save()
+        }
+
+        // Pomodoro timer
+        let pomoEvent = pomodoro.update(dt: clampedDt)
+        if pomoEvent == .workFinished {
+            if quietMode {
+                toggleQuietMode(screen: screen)
+            }
+            velocity.dy = 260
+            enterState(.jump, duration: 0.7)
+            spawnBurst(kind: .heart, count: 4, at: CGPoint(x: position.x, y: position.y + 40))
+        } else if pomoEvent == .breakFinishedRestarting {
+            if !quietMode {
+                toggleQuietMode(screen: screen)
+            }
         }
 
         // Laser point tracks cursor

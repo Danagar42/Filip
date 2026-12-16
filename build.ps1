@@ -23,6 +23,7 @@ Write-Host "Building FrenchiePet.exe..."
     /out:"$root\FrenchiePet.exe" `
     /win32icon:"$root\frenchie.ico" `
     /resource:"$root\frenchie_sheet.png,frenchie_sheet.png" `
+    /resource:"$root\balance.json,balance.json" `
     /reference:System.dll `
     /reference:System.Drawing.dll `
     /reference:System.Windows.Forms.dll `
@@ -47,6 +48,7 @@ Write-Host "Building and running tests..."
     /platform:anycpu `
     /utf8output `
     /out:"$testExe" `
+    /resource:"$root\balance.json,balance.json" `
     /reference:System.dll `
     /reference:System.Drawing.dll `
     /reference:System.Windows.Forms.dll `

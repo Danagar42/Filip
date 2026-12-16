@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Windows.Forms;
 
@@ -9,10 +10,24 @@ namespace FrenchiePet
 {
     internal sealed class SettingsForm : Form
     {
+        private static readonly Color BgCanvas = Color.FromArgb(255, 251, 245);
+        private static readonly Color CardBg = Color.FromArgb(246, 239, 230);
+        private static readonly Color CardBorder = Color.FromArgb(228, 215, 200);
+        private static readonly Color AccentOrange = Color.FromArgb(230, 126, 34);
+        private static readonly Color PillIdleBg = Color.FromArgb(240, 230, 218);
+        private static readonly Color InkDark = Color.FromArgb(46, 36, 30);
+        private static readonly Color InkMuted = Color.FromArgb(122, 102, 88);
+
         private readonly List<Font> _ownedFonts = new List<Font>();
         private readonly PetSettings _settings;
         private readonly Action<bool> _onApply;
         private readonly Action _onCheckUpdates;
+        private readonly Action _onTogglePomodoro;
+        private readonly Func<bool> _isPomodoroActive;
+
+        private readonly List<Button> _navButtons = new List<Button>();
+        private readonly List<Panel> _pages = new List<Panel>();
+        private int _activePageIndex = 0;
 
         private CheckBox _chkAutonomous;
         private CheckBox _chkReducedMotion;
@@ -22,11 +37,17 @@ namespace FrenchiePet
         private CheckBox _chkBreakReminders;
         private CheckBox _chkThoughtBubbles;
         private CheckBox _chkFullscreenPause;
+        private CheckBox _chkPauseInCalls;
 
         private CheckBox _chkShowBed;
         private CheckBox _chkShowFoodBowl;
         private CheckBox _chkShowWaterBowl;
         private ComboBox _cmbSize;
+
+        private NumericUpDown _numPomoWork;
+        private NumericUpDown _numPomoBreak;
+        private CheckBox _chkPomoRepeat;
+        private Button _btnPomoToggle;
 
         private CheckBox _chkAutoWeather;
         private CheckBox _chkHotDay;
@@ -38,9 +59,11 @@ namespace FrenchiePet
         private Button _btnAutoCity;
         private List<GeoCityResult> _cityResults = new List<GeoCityResult>();
 
+        private ComboBox _cmbLanguage;
         private CheckBox _chkStartup;
         private CheckBox _chkAutoUpdate;
         private CheckBox _chkGlobalHotkey;
+        private Button _btnClose;
 
         private bool _suppressEvents = true;
 
@@ -49,20 +72,24 @@ namespace FrenchiePet
             PetSettings settings,
             PetNeeds needs,
             Action<bool> onApply,
-            Action onCheckUpdates)
+            Action onCheckUpdates,
+            Action onTogglePomodoro,
+            Func<bool> isPomodoroActive)
         {
             _settings = settings;
             _onApply = onApply;
             _onCheckUpdates = onCheckUpdates;
+            _onTogglePomodoro = onTogglePomodoro;
+            _isPomodoroActive = isPomodoroActive;
+
+            if (appIcon != null)
+            {
+                Icon = appIcon;
+            }
 
             float dpi = NativeMethods.GetDpiScaleForPoint(Cursor.Position);
             if (dpi < 1.0f) dpi = 1.0f;
 
-            int pad = ScalePx(16, dpi);
-            int formW = ScalePx(450, dpi);
-            int formH = ScalePx(460, dpi);
-
-            Text = "Параметри Міні Філіпа";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -70,74 +97,121 @@ namespace FrenchiePet
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
-            BackColor = Color.FromArgb(255, 251, 245);
-            ForeColor = Color.FromArgb(46, 36, 30);
-            ClientSize = new Size(formW, formH);
+            BackColor = BgCanvas;
+            ForeColor = InkDark;
 
-            if (appIcon != null)
-            {
-                Icon = appIcon;
-            }
-
-            Font uiFont = new Font("Segoe UI", 9.2f, FontStyle.Regular);
-            Font boldFont = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            _ownedFonts.Add(uiFont);
-            _ownedFonts.Add(boldFont);
-            Font = uiFont;
-
-            TabControl tabs = new TabControl();
-            tabs.Location = new Point(pad, pad);
-            tabs.Size = new Size(formW - pad * 2, formH - pad * 2 - ScalePx(46, dpi));
-            Controls.Add(tabs);
-
-            TabPage tabBehavior = BuildBehaviorTab(dpi);
-            TabPage tabProps = BuildPropsTab(dpi);
-            TabPage tabWeather = BuildWeatherTab(dpi, boldFont);
-            TabPage tabSystem = BuildSystemTab(dpi, boldFont);
-
-            tabs.TabPages.Add(tabBehavior);
-            tabs.TabPages.Add(tabProps);
-            tabs.TabPages.Add(tabWeather);
-            tabs.TabPages.Add(tabSystem);
-
-            int btnW = ScalePx(116, dpi);
-            int btnH = ScalePx(32, dpi);
-            Button closeBtn = new Button();
-            closeBtn.Text = "Закрити";
-            closeBtn.Font = boldFont;
-            closeBtn.Size = new Size(btnW, btnH);
-            closeBtn.Location = new Point(formW - pad - btnW, formH - pad - btnH);
-            closeBtn.FlatStyle = FlatStyle.Flat;
-            closeBtn.FlatAppearance.BorderSize = 0;
-            closeBtn.BackColor = Color.FromArgb(230, 126, 34);
-            closeBtn.ForeColor = Color.White;
-            closeBtn.Cursor = Cursors.Hand;
-            closeBtn.Click += delegate { Close(); };
-            Controls.Add(closeBtn);
-            AcceptButton = closeBtn;
-
+            BuildAllControls(dpi);
             LoadValues();
             _suppressEvents = false;
         }
 
-        private TabPage BuildBehaviorTab(float dpi)
+        private void BuildAllControls(float dpi)
         {
-            TabPage page = new TabPage("Поведінка");
-            page.BackColor = Color.FromArgb(255, 251, 245);
+            SuspendLayout();
+            DisposeOwnedFonts();
+            Controls.Clear();
+            _navButtons.Clear();
+            _pages.Clear();
 
-            int x = ScalePx(16, dpi);
-            int y = ScalePx(14, dpi);
-            int gap = ScalePx(10, dpi);
-            int w = ScalePx(370, dpi);
+            int pad = ScalePx(18, dpi);
+            int formW = ScalePx(486, dpi);
+            int formH = ScalePx(492, dpi);
+            ClientSize = new Size(formW, formH);
+            Text = Strings.UseEnglish ? "Mini Filip Preferences" : "Параметри Міні Філіпа";
 
-            _chkAutonomous = AddCheckBox(page, "Автономне життя (сам грається, гуляє, спить)", x, y, w); y += _chkAutonomous.PreferredSize.Height + gap;
-            _chkReducedMotion = AddCheckBox(page, "Менше руху (спокійний режим без пустощів)", x, y, w); y += _chkReducedMotion.PreferredSize.Height + gap;
-            _chkSitOnWindows = AddCheckBox(page, "Сидіти та стрибати на вікнах", x, y, w); y += _chkSitOnWindows.PreferredSize.Height + gap;
-            _chkPeek = AddCheckBox(page, "Виглядати з краю екрана", x, y, w); y += _chkPeek.PreferredSize.Height + gap;
-            _chkDesktopReactions = AddCheckBox(page, "Реакції на робочий стіл і файли", x, y, w); y += _chkDesktopReactions.PreferredSize.Height + gap;
-            _chkBreakReminders = AddCheckBox(page, "Нагадування про перерву", x, y, w); y += _chkBreakReminders.PreferredSize.Height + gap;
-            _chkThoughtBubbles = AddCheckBox(page, "Бульбашки думок (їжа, вода, гра)", x, y, w); y += _chkThoughtBubbles.PreferredSize.Height + gap;
-            _chkFullscreenPause = AddCheckBox(page, "Ховатися в повноекранних іграх і відео", x, y, w);
+            Font uiFont = new Font("Segoe UI", 9.2f, FontStyle.Regular);
+            Font boldFont = new Font("Segoe UI", 9.4f, FontStyle.Bold);
+            Font navFont = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+            _ownedFonts.Add(uiFont);
+            _ownedFonts.Add(boldFont);
+            _ownedFonts.Add(navFont);
+            Font = uiFont;
+
+            string[] tabTitles = Strings.UseEnglish
+                ? new string[] { "Behavior", "Props", "Focus", "Weather", "System" }
+                : new string[] { "Поведінка", "Предмети", "Фокус", "Погода", "Система" };
+
+            int navGap = ScalePx(6, dpi);
+            int navTotalW = formW - pad * 2;
+            int navBtnW = (navTotalW - navGap * (tabTitles.Length - 1)) / tabTitles.Length;
+            int navBtnH = ScalePx(30, dpi);
+
+            for (int i = 0; i < tabTitles.Length; i++)
+            {
+                int pageIdx = i;
+                Button navBtn = new Button();
+                navBtn.Text = tabTitles[i];
+                navBtn.Font = navFont;
+                navBtn.Size = new Size(navBtnW, navBtnH);
+                navBtn.Location = new Point(pad + i * (navBtnW + navGap), pad);
+                navBtn.FlatStyle = FlatStyle.Flat;
+                navBtn.FlatAppearance.BorderSize = 0;
+                navBtn.Cursor = Cursors.Hand;
+                navBtn.Click += delegate { SelectPage(pageIdx); };
+                Controls.Add(navBtn);
+                _navButtons.Add(navBtn);
+            }
+
+            int cardTop = pad + navBtnH + ScalePx(12, dpi);
+            int cardW = formW - pad * 2;
+            int cardH = formH - cardTop - ScalePx(58, dpi);
+
+            _pages.Add(BuildBehaviorPage(dpi, boldFont, pad, cardTop, cardW, cardH));
+            _pages.Add(BuildPropsPage(dpi, boldFont, pad, cardTop, cardW, cardH));
+            _pages.Add(BuildFocusPage(dpi, boldFont, pad, cardTop, cardW, cardH));
+            _pages.Add(BuildWeatherPage(dpi, boldFont, pad, cardTop, cardW, cardH));
+            _pages.Add(BuildSystemPage(dpi, boldFont, pad, cardTop, cardW, cardH));
+
+            for (int i = 0; i < _pages.Count; i++)
+            {
+                Controls.Add(_pages[i]);
+            }
+
+            int btnW = ScalePx(120, dpi);
+            int btnH = ScalePx(34, dpi);
+            _btnClose = CreateAccentButton(Strings.UseEnglish ? "Close" : "Закрити", boldFont, btnW, btnH);
+            _btnClose.Location = new Point(formW - pad - btnW, formH - pad - btnH);
+            _btnClose.Click += delegate { Close(); };
+            Controls.Add(_btnClose);
+            AcceptButton = _btnClose;
+
+            SelectPage(_activePageIndex);
+            ResumeLayout(true);
+        }
+
+        private void SelectPage(int index)
+        {
+            if (index < 0 || index >= _pages.Count) index = 0;
+            _activePageIndex = index;
+            for (int i = 0; i < _pages.Count; i++)
+            {
+                bool active = (i == index);
+                _pages[i].Visible = active;
+                _navButtons[i].BackColor = active ? AccentOrange : PillIdleBg;
+                _navButtons[i].ForeColor = active ? Color.White : InkDark;
+            }
+        }
+
+        private WarmCardPanel BuildBehaviorPage(float dpi, Font boldFont, int x, int y, int w, int h)
+        {
+            WarmCardPanel card = CreateCard(dpi, x, y, w, h);
+            int cx = ScalePx(16, dpi);
+            int cy = ScalePx(14, dpi);
+            int gap = ScalePx(9, dpi);
+            int cw = w - cx * 2;
+
+            Label hdr = AddSectionHeader(card, Strings.UseEnglish ? "AUTONOMY & COMFORT" : "ПОВЕДІНКА ТА КОМФОРТ", boldFont, cx, cy);
+            cy += hdr.PreferredHeight + ScalePx(10, dpi);
+
+            _chkAutonomous = AddCheckBox(card, Strings.OptAutonomousLife, cx, cy, cw); cy += _chkAutonomous.PreferredSize.Height + gap;
+            _chkReducedMotion = AddCheckBox(card, Strings.UseEnglish ? "Reduced motion (calm mode)" : "Менше руху (спокійний режим без пустощів)", cx, cy, cw); cy += _chkReducedMotion.PreferredSize.Height + gap;
+            _chkSitOnWindows = AddCheckBox(card, Strings.MenuSitOnWindows, cx, cy, cw); cy += _chkSitOnWindows.PreferredSize.Height + gap;
+            _chkPeek = AddCheckBox(card, Strings.UseEnglish ? "Peek from screen edge" : "Виглядати з краю екрана", cx, cy, cw); cy += _chkPeek.PreferredSize.Height + gap;
+            _chkDesktopReactions = AddCheckBox(card, Strings.OptDesktopReactions, cx, cy, cw); cy += _chkDesktopReactions.PreferredSize.Height + gap;
+            _chkBreakReminders = AddCheckBox(card, Strings.OptBreakReminders, cx, cy, cw); cy += _chkBreakReminders.PreferredSize.Height + gap;
+            _chkThoughtBubbles = AddCheckBox(card, Strings.OptThoughtBubbles, cx, cy, cw); cy += _chkThoughtBubbles.PreferredSize.Height + gap;
+            _chkFullscreenPause = AddCheckBox(card, Strings.OptFullscreenPause, cx, cy, cw); cy += _chkFullscreenPause.PreferredSize.Height + gap;
+            _chkPauseInCalls = AddCheckBox(card, Strings.OptPauseInCalls, cx, cy, cw);
 
             EventHandler applyHandler = delegate { SaveAndNotify(false); };
             _chkAutonomous.CheckedChanged += applyHandler;
@@ -148,38 +222,41 @@ namespace FrenchiePet
             _chkBreakReminders.CheckedChanged += applyHandler;
             _chkThoughtBubbles.CheckedChanged += applyHandler;
             _chkFullscreenPause.CheckedChanged += applyHandler;
+            _chkPauseInCalls.CheckedChanged += applyHandler;
 
-            return page;
+            return card;
         }
 
-        private TabPage BuildPropsTab(float dpi)
+        private WarmCardPanel BuildPropsPage(float dpi, Font boldFont, int x, int y, int w, int h)
         {
-            TabPage page = new TabPage("Предмети");
-            page.BackColor = Color.FromArgb(255, 251, 245);
-
-            int x = ScalePx(16, dpi);
-            int y = ScalePx(18, dpi);
+            WarmCardPanel card = CreateCard(dpi, x, y, w, h);
+            int cx = ScalePx(16, dpi);
+            int cy = ScalePx(14, dpi);
             int gap = ScalePx(12, dpi);
-            int w = ScalePx(360, dpi);
+            int cw = w - cx * 2;
 
-            _chkShowBed = AddCheckBox(page, "Помаранчева лежанка", x, y, w); y += _chkShowBed.PreferredSize.Height + gap;
-            _chkShowFoodBowl = AddCheckBox(page, "Миска з кормом", x, y, w); y += _chkShowFoodBowl.PreferredSize.Height + gap;
-            _chkShowWaterBowl = AddCheckBox(page, "Миска з водою", x, y, w); y += _chkShowWaterBowl.PreferredSize.Height + gap + ScalePx(8, dpi);
+            Label hdr = AddSectionHeader(card, Strings.UseEnglish ? "DESKTOP ITEMS & SCALE" : "ПРЕДМЕТИ ТА РОЗМІР", boldFont, cx, cy);
+            cy += hdr.PreferredHeight + ScalePx(12, dpi);
+
+            _chkShowBed = AddCheckBox(card, Strings.MenuOrangeBed, cx, cy, cw); cy += _chkShowBed.PreferredSize.Height + gap;
+            _chkShowFoodBowl = AddCheckBox(card, Strings.MenuFoodBowl, cx, cy, cw); cy += _chkShowFoodBowl.PreferredSize.Height + gap;
+            _chkShowWaterBowl = AddCheckBox(card, Strings.MenuWaterBowl, cx, cy, cw); cy += _chkShowWaterBowl.PreferredSize.Height + gap + ScalePx(8, dpi);
 
             Label lblSize = new Label();
             lblSize.AutoSize = true;
-            lblSize.Text = "Розмір песика:";
-            lblSize.Location = new Point(x, y + ScalePx(4, dpi));
-            page.Controls.Add(lblSize);
+            lblSize.BackColor = Color.Transparent;
+            lblSize.Text = Strings.UseEnglish ? "Pet size:" : "Розмір песика:";
+            lblSize.Location = new Point(cx, cy + ScalePx(4, dpi));
+            card.Controls.Add(lblSize);
 
             _cmbSize = new ComboBox();
             _cmbSize.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cmbSize.Items.Add("1x (Стандартний)");
-            _cmbSize.Items.Add("1.5x (Середній)");
-            _cmbSize.Items.Add("2x (Великий)");
-            _cmbSize.Location = new Point(x + ScalePx(130, dpi), y);
-            _cmbSize.Size = new Size(ScalePx(180, dpi), ScalePx(26, dpi));
-            page.Controls.Add(_cmbSize);
+            _cmbSize.Items.Add(Strings.UseEnglish ? "1x (Standard)" : "1x (Стандартний)");
+            _cmbSize.Items.Add(Strings.UseEnglish ? "1.5x (Medium)" : "1.5x (Середній)");
+            _cmbSize.Items.Add(Strings.UseEnglish ? "2x (Large)" : "2x (Великий)");
+            _cmbSize.Location = new Point(cx + ScalePx(135, dpi), cy);
+            _cmbSize.Size = new Size(ScalePx(190, dpi), ScalePx(26, dpi));
+            card.Controls.Add(_cmbSize);
 
             EventHandler applyHandler = delegate { SaveAndNotify(false); };
             _chkShowBed.CheckedChanged += applyHandler;
@@ -187,69 +264,145 @@ namespace FrenchiePet
             _chkShowWaterBowl.CheckedChanged += applyHandler;
             _cmbSize.SelectedIndexChanged += applyHandler;
 
-            return page;
+            return card;
         }
 
-        private TabPage BuildWeatherTab(float dpi, Font boldFont)
+        private WarmCardPanel BuildFocusPage(float dpi, Font boldFont, int x, int y, int w, int h)
         {
-            TabPage page = new TabPage("Погода");
-            page.BackColor = Color.FromArgb(255, 251, 245);
+            WarmCardPanel card = CreateCard(dpi, x, y, w, h);
+            int cx = ScalePx(16, dpi);
+            int cy = ScalePx(14, dpi);
+            int cw = w - cx * 2;
 
-            int x = ScalePx(16, dpi);
-            int y = ScalePx(14, dpi);
-            int gap = ScalePx(10, dpi);
-            int w = ScalePx(370, dpi);
+            Label hdr = AddSectionHeader(card, Strings.UseEnglish ? "POMODORO FOCUS TIMER" : "ФОКУС-ТАЙМЕР (ПОМОДОРО)", boldFont, cx, cy);
+            cy += hdr.PreferredHeight + ScalePx(10, dpi);
 
-            _chkAutoWeather = AddCheckBox(page, "Авто-погода (Open-Meteo)", x, y, w); y += _chkAutoWeather.PreferredSize.Height + gap;
-            _chkHotDay = AddCheckBox(page, "Спекотний день (ручний режим)", x, y, w); y += _chkHotDay.PreferredSize.Height + gap + ScalePx(4, dpi);
+            Label lblDesc = new Label();
+            lblDesc.AutoSize = true;
+            lblDesc.MaximumSize = new Size(cw, 0);
+            lblDesc.BackColor = Color.Transparent;
+            lblDesc.ForeColor = InkMuted;
+            lblDesc.Text = Strings.UseEnglish
+                ? "Filip naps quietly in his bed during work sessions and wakes you up joyfully when it's time for a break. Hover over the bed to see the countdown."
+                : "Філіп спокійно спить у лежанці під час роботи та радісно будить на перерву. Наведіть курсор на лежанку, щоб побачити таймер.";
+            lblDesc.Location = new Point(cx, cy);
+            card.Controls.Add(lblDesc);
+            cy += lblDesc.PreferredHeight + ScalePx(16, dpi);
+
+            Label lblWork = new Label();
+            lblWork.AutoSize = true;
+            lblWork.BackColor = Color.Transparent;
+            lblWork.Text = Strings.UseEnglish ? "Focus duration (min):" : "Тривалість фокусу (хв):";
+            lblWork.Location = new Point(cx, cy + ScalePx(4, dpi));
+            card.Controls.Add(lblWork);
+
+            _numPomoWork = new NumericUpDown();
+            _numPomoWork.Minimum = 5;
+            _numPomoWork.Maximum = 120;
+            _numPomoWork.Location = new Point(cx + ScalePx(190, dpi), cy);
+            _numPomoWork.Size = new Size(ScalePx(80, dpi), ScalePx(26, dpi));
+            card.Controls.Add(_numPomoWork);
+            cy += ScalePx(34, dpi);
+
+            Label lblBreak = new Label();
+            lblBreak.AutoSize = true;
+            lblBreak.BackColor = Color.Transparent;
+            lblBreak.Text = Strings.UseEnglish ? "Break duration (min):" : "Тривалість перерви (хв):";
+            lblBreak.Location = new Point(cx, cy + ScalePx(4, dpi));
+            card.Controls.Add(lblBreak);
+
+            _numPomoBreak = new NumericUpDown();
+            _numPomoBreak.Minimum = 1;
+            _numPomoBreak.Maximum = 60;
+            _numPomoBreak.Location = new Point(cx + ScalePx(190, dpi), cy);
+            _numPomoBreak.Size = new Size(ScalePx(80, dpi), ScalePx(26, dpi));
+            card.Controls.Add(_numPomoBreak);
+            cy += ScalePx(36, dpi);
+
+            _chkPomoRepeat = AddCheckBox(card, Strings.UseEnglish ? "Auto-repeat focus cycles" : "Автоматично повторювати цикли", cx, cy, cw);
+            cy += _chkPomoRepeat.PreferredSize.Height + ScalePx(16, dpi);
+
+            _btnPomoToggle = CreateAccentButton(GetPomoButtonText(), boldFont, ScalePx(180, dpi), ScalePx(32, dpi));
+            _btnPomoToggle.Location = new Point(cx, cy);
+            _btnPomoToggle.Click += delegate
+            {
+                SaveAndNotify(false);
+                if (_onTogglePomodoro != null) _onTogglePomodoro();
+                _btnPomoToggle.Text = GetPomoButtonText();
+            };
+            card.Controls.Add(_btnPomoToggle);
+
+            _numPomoWork.ValueChanged += delegate { SaveAndNotify(false); };
+            _numPomoBreak.ValueChanged += delegate { SaveAndNotify(false); };
+            _chkPomoRepeat.CheckedChanged += delegate { SaveAndNotify(false); };
+
+            return card;
+        }
+
+        private string GetPomoButtonText()
+        {
+            bool active = (_isPomodoroActive != null && _isPomodoroActive());
+            if (active) return Strings.MenuPomodoroStop;
+            return Strings.UseEnglish ? "Start Focus Now" : "Запустити фокус";
+        }
+
+        private WarmCardPanel BuildWeatherPage(float dpi, Font boldFont, int x, int y, int w, int h)
+        {
+            WarmCardPanel card = CreateCard(dpi, x, y, w, h);
+            int cx = ScalePx(16, dpi);
+            int cy = ScalePx(14, dpi);
+            int gap = ScalePx(8, dpi);
+            int cw = w - cx * 2;
+
+            Label hdr = AddSectionHeader(card, Strings.UseEnglish ? "WEATHER & SEASON" : "ПОГОДА ТА СЕЗОН", boldFont, cx, cy);
+            cy += hdr.PreferredHeight + ScalePx(10, dpi);
+
+            _chkAutoWeather = AddCheckBox(card, Strings.OptAutoWeather, cx, cy, cw); cy += _chkAutoWeather.PreferredSize.Height + gap;
+            _chkHotDay = AddCheckBox(card, Strings.UseEnglish ? "Hot day mode (manual)" : "Спекотний день (ручний режим)", cx, cy, cw); cy += _chkHotDay.PreferredSize.Height + gap + ScalePx(2, dpi);
 
             _lblCurrentCity = new Label();
             _lblCurrentCity.AutoSize = true;
+            _lblCurrentCity.BackColor = Color.Transparent;
             _lblCurrentCity.Font = boldFont;
-            _lblCurrentCity.Location = new Point(x, y);
-            page.Controls.Add(_lblCurrentCity);
-            y += ScalePx(26, dpi);
+            _lblCurrentCity.Location = new Point(cx, cy);
+            card.Controls.Add(_lblCurrentCity);
+            cy += ScalePx(24, dpi);
 
             Label lblSearch = new Label();
             lblSearch.AutoSize = true;
-            lblSearch.Text = "Вказати місто вручну:";
-            lblSearch.Location = new Point(x, y);
-            page.Controls.Add(lblSearch);
-            y += ScalePx(22, dpi);
+            lblSearch.BackColor = Color.Transparent;
+            lblSearch.Text = Strings.UseEnglish ? "Set city manually:" : "Вказати місто вручну:";
+            lblSearch.Location = new Point(cx, cy);
+            card.Controls.Add(lblSearch);
+            cy += ScalePx(20, dpi);
 
             _txtCityQuery = new TextBox();
-            _txtCityQuery.Location = new Point(x, y);
-            _txtCityQuery.Size = new Size(ScalePx(250, dpi), ScalePx(28, dpi));
-            page.Controls.Add(_txtCityQuery);
+            _txtCityQuery.Location = new Point(cx, cy);
+            _txtCityQuery.Size = new Size(cw - ScalePx(108, dpi), ScalePx(28, dpi));
+            card.Controls.Add(_txtCityQuery);
 
-            _btnSearchCity = new Button();
-            _btnSearchCity.Text = "Знайти";
-            _btnSearchCity.Location = new Point(x + ScalePx(258, dpi), y - ScalePx(1, dpi));
-            _btnSearchCity.Size = new Size(ScalePx(100, dpi), ScalePx(30, dpi));
+            _btnSearchCity = CreateSoftButton(Strings.UseEnglish ? "Search" : "Знайти", ScalePx(100, dpi), ScalePx(28, dpi));
+            _btnSearchCity.Location = new Point(cx + cw - ScalePx(100, dpi), cy - ScalePx(1, dpi));
             _btnSearchCity.Click += OnSearchCityClicked;
-            page.Controls.Add(_btnSearchCity);
-            y += ScalePx(36, dpi);
+            card.Controls.Add(_btnSearchCity);
+            cy += ScalePx(34, dpi);
 
             _lstCityResults = new ListBox();
-            _lstCityResults.Location = new Point(x, y);
-            _lstCityResults.Size = new Size(ScalePx(358, dpi), ScalePx(92, dpi));
-            page.Controls.Add(_lstCityResults);
-            y += ScalePx(100, dpi);
+            _lstCityResults.Location = new Point(cx, cy);
+            _lstCityResults.Size = new Size(cw, ScalePx(86, dpi));
+            card.Controls.Add(_lstCityResults);
+            cy += ScalePx(94, dpi);
 
-            _btnSelectCity = new Button();
-            _btnSelectCity.Text = "Обрати місто";
-            _btnSelectCity.Location = new Point(x, y);
-            _btnSelectCity.Size = new Size(ScalePx(140, dpi), ScalePx(28, dpi));
+            _btnSelectCity = CreateSoftButton(Strings.UseEnglish ? "Select City" : "Обрати місто", ScalePx(140, dpi), ScalePx(28, dpi));
+            _btnSelectCity.Location = new Point(cx, cy);
             _btnSelectCity.Enabled = false;
             _btnSelectCity.Click += OnSelectCityClicked;
-            page.Controls.Add(_btnSelectCity);
+            card.Controls.Add(_btnSelectCity);
 
-            _btnAutoCity = new Button();
-            _btnAutoCity.Text = "Автовизначення";
-            _btnAutoCity.Location = new Point(x + ScalePx(150, dpi), y);
-            _btnAutoCity.Size = new Size(ScalePx(140, dpi), ScalePx(28, dpi));
+            _btnAutoCity = CreateSoftButton(Strings.UseEnglish ? "Auto-Detect" : "Автовизначення", ScalePx(140, dpi), ScalePx(28, dpi));
+            _btnAutoCity.Location = new Point(cx + ScalePx(150, dpi), cy);
             _btnAutoCity.Click += OnAutoCityClicked;
-            page.Controls.Add(_btnAutoCity);
+            card.Controls.Add(_btnAutoCity);
 
             _lstCityResults.SelectedIndexChanged += delegate
             {
@@ -279,47 +432,62 @@ namespace FrenchiePet
                 SaveAndNotify(false);
             };
 
-            return page;
+            return card;
         }
 
-        private TabPage BuildSystemTab(float dpi, Font boldFont)
+        private WarmCardPanel BuildSystemPage(float dpi, Font boldFont, int x, int y, int w, int h)
         {
-            TabPage page = new TabPage("Система");
-            page.BackColor = Color.FromArgb(255, 251, 245);
-
-            int x = ScalePx(16, dpi);
-            int y = ScalePx(18, dpi);
+            WarmCardPanel card = CreateCard(dpi, x, y, w, h);
+            int cx = ScalePx(16, dpi);
+            int cy = ScalePx(14, dpi);
             int gap = ScalePx(12, dpi);
-            int w = ScalePx(370, dpi);
+            int cw = w - cx * 2;
 
-            _chkStartup = AddCheckBox(page, "Запускати разом із Windows", x, y, w); y += _chkStartup.PreferredSize.Height + gap;
-            _chkAutoUpdate = AddCheckBox(page, "Автоматично перевіряти оновлення", x, y, w); y += _chkAutoUpdate.PreferredSize.Height + gap;
-            _chkGlobalHotkey = AddCheckBox(page, "Гаряча клавіша Ctrl+Alt+F (сховати / показати)", x, y, w); y += _chkGlobalHotkey.PreferredSize.Height + gap + ScalePx(8, dpi);
+            Label hdr = AddSectionHeader(card, Strings.UseEnglish ? "SYSTEM & LANGUAGE" : "СИСТЕМА ТА МОВА", boldFont, cx, cy);
+            cy += hdr.PreferredHeight + ScalePx(12, dpi);
+
+            Label lblLang = new Label();
+            lblLang.AutoSize = true;
+            lblLang.BackColor = Color.Transparent;
+            lblLang.Text = Strings.UseEnglish ? "Interface language:" : "Мова інтерфейсу:";
+            lblLang.Location = new Point(cx, cy + ScalePx(4, dpi));
+            card.Controls.Add(lblLang);
+
+            _cmbLanguage = new ComboBox();
+            _cmbLanguage.DropDownStyle = ComboBoxStyle.DropDownList;
+            _cmbLanguage.Items.Add(Strings.UseEnglish ? "Auto (System)" : "Авто (система)");
+            _cmbLanguage.Items.Add("Українська");
+            _cmbLanguage.Items.Add("English");
+            _cmbLanguage.Location = new Point(cx + ScalePx(145, dpi), cy);
+            _cmbLanguage.Size = new Size(ScalePx(180, dpi), ScalePx(26, dpi));
+            card.Controls.Add(_cmbLanguage);
+            cy += ScalePx(36, dpi);
+
+            _chkStartup = AddCheckBox(card, Strings.OptStartup, cx, cy, cw); cy += _chkStartup.PreferredSize.Height + gap;
+            _chkAutoUpdate = AddCheckBox(card, Strings.OptAutoUpdate, cx, cy, cw); cy += _chkAutoUpdate.PreferredSize.Height + gap;
+            _chkGlobalHotkey = AddCheckBox(card, Strings.UseEnglish ? "Global hotkey Ctrl+Alt+F (hide / show)" : "Гаряча клавіша Ctrl+Alt+F (сховати / показати)", cx, cy, cw); cy += _chkGlobalHotkey.PreferredSize.Height + gap + ScalePx(8, dpi);
 
             Label lblVersion = new Label();
             lblVersion.AutoSize = true;
+            lblVersion.BackColor = Color.Transparent;
             lblVersion.Font = boldFont;
-            lblVersion.Text = "Версія: v" + AutoUpdater.GetDisplayVersion(AutoUpdater.GetCurrentVersion());
-            lblVersion.Location = new Point(x, y);
-            page.Controls.Add(lblVersion);
-            y += ScalePx(30, dpi);
+            lblVersion.Text = (Strings.UseEnglish ? "Version: v" : "Версія: v") + AutoUpdater.GetDisplayVersion(AutoUpdater.GetCurrentVersion());
+            lblVersion.Location = new Point(cx, cy);
+            card.Controls.Add(lblVersion);
+            cy += ScalePx(30, dpi);
 
-            Button btnCheckUpdate = new Button();
-            btnCheckUpdate.Text = "Перевірити оновлення";
-            btnCheckUpdate.Location = new Point(x, y);
-            btnCheckUpdate.Size = new Size(ScalePx(170, dpi), ScalePx(30, dpi));
+            Button btnCheckUpdate = CreateSoftButton(Strings.UseEnglish ? "Check for Updates" : "Перевірити оновлення", ScalePx(170, dpi), ScalePx(30, dpi));
+            btnCheckUpdate.Location = new Point(cx, cy);
             btnCheckUpdate.Click += delegate
             {
                 if (_onCheckUpdates != null) _onCheckUpdates();
             };
-            page.Controls.Add(btnCheckUpdate);
+            card.Controls.Add(btnCheckUpdate);
 
-            Button btnOpenLogs = new Button();
-            btnOpenLogs.Text = "Відкрити папку логів";
-            btnOpenLogs.Location = new Point(x + ScalePx(182, dpi), y);
-            btnOpenLogs.Size = new Size(ScalePx(170, dpi), ScalePx(30, dpi));
+            Button btnOpenLogs = CreateSoftButton(Strings.UseEnglish ? "Open Log Folder" : "Відкрити папку логів", ScalePx(170, dpi), ScalePx(30, dpi));
+            btnOpenLogs.Location = new Point(cx + ScalePx(182, dpi), cy);
             btnOpenLogs.Click += OnOpenLogsClicked;
-            page.Controls.Add(btnOpenLogs);
+            card.Controls.Add(btnOpenLogs);
 
             _chkStartup.CheckedChanged += delegate
             {
@@ -329,19 +497,78 @@ namespace FrenchiePet
             };
             _chkAutoUpdate.CheckedChanged += delegate { SaveAndNotify(false); };
             _chkGlobalHotkey.CheckedChanged += delegate { SaveAndNotify(false); };
+            _cmbLanguage.SelectedIndexChanged += delegate
+            {
+                if (_suppressEvents) return;
+                SaveAndNotify(false);
+                _suppressEvents = true;
+                BuildAllControls(dpi);
+                LoadValues();
+                _suppressEvents = false;
+            };
 
-            return page;
+            return card;
+        }
+
+        private static WarmCardPanel CreateCard(float dpi, int x, int y, int w, int h)
+        {
+            WarmCardPanel card = new WarmCardPanel(ScalePx(12, dpi), CardBg, CardBorder);
+            card.Location = new Point(x, y);
+            card.Size = new Size(w, h);
+            return card;
+        }
+
+        private static Label AddSectionHeader(Control parent, string text, Font boldFont, int x, int y)
+        {
+            Label lbl = new Label();
+            lbl.AutoSize = true;
+            lbl.Font = boldFont;
+            lbl.ForeColor = InkMuted;
+            lbl.BackColor = Color.Transparent;
+            lbl.Text = text;
+            lbl.Location = new Point(x, y);
+            parent.Controls.Add(lbl);
+            return lbl;
         }
 
         private static CheckBox AddCheckBox(Control parent, string text, int x, int y, int width)
         {
             CheckBox chk = new CheckBox();
             chk.Text = text;
+            chk.BackColor = Color.Transparent;
             chk.Location = new Point(x, y);
             chk.AutoSize = true;
             chk.MaximumSize = new Size(width, 0);
             parent.Controls.Add(chk);
             return chk;
+        }
+
+        private static Button CreateAccentButton(string text, Font font, int w, int h)
+        {
+            Button btn = new Button();
+            btn.Text = text;
+            btn.Font = font;
+            btn.Size = new Size(w, h);
+            btn.FlatStyle = FlatStyle.Flat;
+            btn.FlatAppearance.BorderSize = 0;
+            btn.BackColor = AccentOrange;
+            btn.ForeColor = Color.White;
+            btn.Cursor = Cursors.Hand;
+            return btn;
+        }
+
+        private static Button CreateSoftButton(string text, int w, int h)
+        {
+            Button btn = new Button();
+            btn.Text = text;
+            btn.Size = new Size(w, h);
+            btn.FlatStyle = FlatStyle.Flat;
+            btn.FlatAppearance.BorderColor = CardBorder;
+            btn.FlatAppearance.BorderSize = 1;
+            btn.BackColor = BgCanvas;
+            btn.ForeColor = InkDark;
+            btn.Cursor = Cursors.Hand;
+            return btn;
         }
 
         private void LoadValues()
@@ -354,6 +581,7 @@ namespace FrenchiePet
             _chkBreakReminders.Checked = _settings.BreakReminders;
             _chkThoughtBubbles.Checked = _settings.ShowThoughtBubbles;
             _chkFullscreenPause.Checked = _settings.PauseInFullscreen;
+            _chkPauseInCalls.Checked = _settings.PauseInCalls;
 
             _chkShowBed.Checked = _settings.ShowBed;
             _chkShowFoodBowl.Checked = _settings.ShowFoodBowl;
@@ -363,9 +591,18 @@ namespace FrenchiePet
             else if (_settings.SizeMultiplier >= 1.3f) _cmbSize.SelectedIndex = 1;
             else _cmbSize.SelectedIndex = 0;
 
+            _numPomoWork.Value = Math.Max(5, Math.Min(120, _settings.PomodoroWorkMinutes));
+            _numPomoBreak.Value = Math.Max(1, Math.Min(60, _settings.PomodoroBreakMinutes));
+            _chkPomoRepeat.Checked = _settings.PomodoroAutoRepeat;
+            _btnPomoToggle.Text = GetPomoButtonText();
+
             _chkAutoWeather.Checked = _settings.AutoWeather;
             _chkHotDay.Checked = _settings.HotDayMode;
             UpdateCurrentCityLabel();
+
+            if (string.Equals(_settings.Language, "uk", StringComparison.OrdinalIgnoreCase)) _cmbLanguage.SelectedIndex = 1;
+            else if (string.Equals(_settings.Language, "en", StringComparison.OrdinalIgnoreCase)) _cmbLanguage.SelectedIndex = 2;
+            else _cmbLanguage.SelectedIndex = 0;
 
             _chkStartup.Checked = PetSettings.IsStartupEnabled();
             _chkAutoUpdate.Checked = _settings.AutoUpdate;
@@ -374,9 +611,15 @@ namespace FrenchiePet
 
         private void UpdateCurrentCityLabel()
         {
-            string city = !string.IsNullOrEmpty(_settings.WeatherCity) ? _settings.WeatherCity : "Автовизначення за IP";
-            string mode = _settings.ManualWeatherCity ? "вручну" : "авто";
-            _lblCurrentCity.Text = string.Format("Поточне місто: {0} ({1})", city, mode);
+            string city = !string.IsNullOrEmpty(_settings.WeatherCity)
+                ? _settings.WeatherCity
+                : (Strings.UseEnglish ? "Auto-detect by IP" : "Автовизначення за IP");
+            string mode = _settings.ManualWeatherCity
+                ? (Strings.UseEnglish ? "manual" : "вручну")
+                : (Strings.UseEnglish ? "auto" : "авто");
+            _lblCurrentCity.Text = Strings.UseEnglish
+                ? string.Format("Current city: {0} ({1})", city, mode)
+                : string.Format("Поточне місто: {0} ({1})", city, mode);
         }
 
         private void SaveAndNotify(bool weatherLocationChanged)
@@ -391,6 +634,7 @@ namespace FrenchiePet
             _settings.BreakReminders = _chkBreakReminders.Checked;
             _settings.ShowThoughtBubbles = _chkThoughtBubbles.Checked;
             _settings.PauseInFullscreen = _chkFullscreenPause.Checked;
+            _settings.PauseInCalls = _chkPauseInCalls.Checked;
 
             _settings.ShowBed = _chkShowBed.Checked;
             _settings.ShowFoodBowl = _chkShowFoodBowl.Checked;
@@ -400,8 +644,17 @@ namespace FrenchiePet
             else if (_cmbSize.SelectedIndex == 1) _settings.SizeMultiplier = 1.5f;
             else _settings.SizeMultiplier = 1.0f;
 
+            _settings.PomodoroWorkMinutes = (int)_numPomoWork.Value;
+            _settings.PomodoroBreakMinutes = (int)_numPomoBreak.Value;
+            _settings.PomodoroAutoRepeat = _chkPomoRepeat.Checked;
+
             _settings.AutoWeather = _chkAutoWeather.Checked;
             _settings.HotDayMode = _chkHotDay.Checked;
+
+            if (_cmbLanguage.SelectedIndex == 1) _settings.Language = "uk";
+            else if (_cmbLanguage.SelectedIndex == 2) _settings.Language = "en";
+            else _settings.Language = "auto";
+
             _settings.AutoUpdate = _chkAutoUpdate.Checked;
             _settings.EnableGlobalHotkey = _chkGlobalHotkey.Checked;
 
@@ -434,7 +687,7 @@ namespace FrenchiePet
                         _lstCityResults.Items.Clear();
                         if (_cityResults.Count == 0)
                         {
-                            _lstCityResults.Items.Add("Нічого не знайдено");
+                            _lstCityResults.Items.Add(Strings.UseEnglish ? "Nothing found" : "Нічого не знайдено");
                         }
                         else
                         {
@@ -504,17 +757,62 @@ namespace FrenchiePet
             return (int)Math.Round(px * dpi);
         }
 
+        private void DisposeOwnedFonts()
+        {
+            for (int i = 0; i < _ownedFonts.Count; i++)
+            {
+                if (_ownedFonts[i] != null) _ownedFonts[i].Dispose();
+            }
+            _ownedFonts.Clear();
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
-                for (int i = 0; i < _ownedFonts.Count; i++)
-                {
-                    if (_ownedFonts[i] != null) _ownedFonts[i].Dispose();
-                }
-                _ownedFonts.Clear();
+                DisposeOwnedFonts();
             }
             base.Dispose(disposing);
+        }
+
+        private sealed class WarmCardPanel : Panel
+        {
+            private readonly int _radius;
+            private readonly Color _fillColor;
+            private readonly Color _borderColor;
+
+            public WarmCardPanel(int radius, Color fillColor, Color borderColor)
+            {
+                _radius = radius;
+                _fillColor = fillColor;
+                _borderColor = borderColor;
+                DoubleBuffered = true;
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                base.OnPaint(e);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
+                int d = Math.Max(2, _radius * 2);
+                using (GraphicsPath path = new GraphicsPath())
+                {
+                    path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+                    path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+                    path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+                    path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+                    path.CloseFigure();
+
+                    using (SolidBrush bg = new SolidBrush(_fillColor))
+                    {
+                        e.Graphics.FillPath(bg, path);
+                    }
+                    using (Pen pen = new Pen(_borderColor, 1f))
+                    {
+                        e.Graphics.DrawPath(pen, path);
+                    }
+                }
+            }
         }
     }
 }

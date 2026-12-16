@@ -55,36 +55,38 @@ namespace FrenchiePet
         public void ApplyOfflineTime(TimeSpan elapsed)
         {
             if (elapsed.TotalSeconds <= 10.0) return;
-            double hours = Math.Min(48.0, elapsed.TotalHours);
+            PetBalanceConfig cfg = PetBalanceConfig.Current;
+            double hours = Math.Min(cfg.OfflineMaxHours, elapsed.TotalHours);
             // Rested while app was closed, but grew hungry and missed the user
-            Energy = Clamp(Energy + (float)(12.0 * hours), 0f, 94f);
-            Hunger = Clamp(Hunger + (float)(8.5 * hours), 0f, 88f);
-            Loneliness = Clamp(Loneliness + (float)(7.5 * hours), 0f, 95f);
+            Energy = Clamp(Energy + (float)(cfg.OfflineEnergyPerHour * hours), 0f, 94f);
+            Hunger = Clamp(Hunger + (float)(cfg.OfflineHungerPerHour * hours), 0f, 88f);
+            Loneliness = Clamp(Loneliness + (float)(cfg.OfflineLonelinessPerHour * hours), 0f, 95f);
         }
 
         public void Update(PetState state, bool forcedSleep, bool sleepingFromAfk, float dt, double dtMs)
         {
+            PetBalanceConfig cfg = PetBalanceConfig.Current;
             if (state == PetState.Sleep)
             {
-                Energy = Clamp(Energy + 1.35f * dt, 0f, 100f);
-                Hunger = Clamp(Hunger + 0.008f * dt, 0f, 100f);
+                Energy = Clamp(Energy + cfg.SleepEnergyPerSec * dt, 0f, 100f);
+                Hunger = Clamp(Hunger + cfg.SleepHungerPerSec * dt, 0f, 100f);
                 ActiveMoveDurationMs = Math.Max(0, ActiveMoveDurationMs - dtMs * 2.0);
                 RestDurationMs += dtMs;
             }
             else if (state == PetState.Run || state == PetState.Fetching || state == PetState.Jump || state == PetState.LaserChase || state == PetState.Zoomies || state == PetState.ButterflyHunt)
             {
-                float mult = (state == PetState.Zoomies) ? 1.55f : 1.0f;
-                float drain = (HotDayMode ? 0.72f : 0.45f) * mult;
+                float mult = (state == PetState.Zoomies) ? cfg.ZoomiesDrainMultiplier : 1.0f;
+                float drain = (HotDayMode ? cfg.ActiveHotDayDrainPerSec : cfg.ActiveEnergyDrainPerSec) * mult;
                 Energy = Clamp(Energy - drain * dt, 0f, 100f);
-                Hunger = Clamp(Hunger + 0.042f * dt, 0f, 100f);
+                Hunger = Clamp(Hunger + cfg.ActiveHungerPerSec * dt, 0f, 100f);
                 ActiveMoveDurationMs += dtMs;
                 RestDurationMs = 0;
             }
             else if (state == PetState.Walk || state == PetState.Play)
             {
-                float drain = (state == PetState.Play ? 0.24f : 0.14f) * (HotDayMode ? 1.35f : 1.0f);
+                float drain = (state == PetState.Play ? cfg.PlayEnergyDrainPerSec : cfg.WalkEnergyDrainPerSec) * (HotDayMode ? cfg.HotDayWalkMultiplier : 1.0f);
                 Energy = Clamp(Energy - drain * dt, 0f, 100f);
-                Hunger = Clamp(Hunger + 0.025f * dt, 0f, 100f);
+                Hunger = Clamp(Hunger + cfg.WalkHungerPerSec * dt, 0f, 100f);
                 ActiveMoveDurationMs += dtMs;
                 RestDurationMs = 0;
             }
@@ -97,42 +99,43 @@ namespace FrenchiePet
             }
             else
             {
-                Energy = Clamp(Energy + 0.08f * dt, 0f, 100f);
-                Hunger = Clamp(Hunger + 0.015f * dt, 0f, 100f);
+                Energy = Clamp(Energy + cfg.IdleEnergyRegenPerSec * dt, 0f, 100f);
+                Hunger = Clamp(Hunger + cfg.IdleHungerPerSec * dt, 0f, 100f);
                 ActiveMoveDurationMs = Math.Max(0, ActiveMoveDurationMs - dtMs * 0.5);
                 RestDurationMs += dtMs;
             }
 
             if (state == PetState.Play || state == PetState.Fetching || state == PetState.CuriousCursor || state == PetState.Greeting || state == PetState.LaserChase || state == PetState.ButterflyHunt || state == PetState.Zoomies)
             {
-                Loneliness = Clamp(Loneliness - 0.6f * dt, 0f, 100f);
+                Loneliness = Clamp(Loneliness - cfg.LonelinessDecaySocialPerSec * dt, 0f, 100f);
             }
             else if (!forcedSleep && !sleepingFromAfk)
             {
-                Loneliness = Clamp(Loneliness + 0.022f * dt, 0f, 100f);
+                Loneliness = Clamp(Loneliness + cfg.LonelinessRisePerSec * dt, 0f, 100f);
             }
         }
 
         public void OnFedBite()
         {
-            Hunger = Clamp(Hunger - 24f, 0f, 100f);
-            Energy = Clamp(Energy + 6f, 0f, 100f);
+            PetBalanceConfig cfg = PetBalanceConfig.Current;
+            Hunger = Clamp(Hunger - cfg.FeedBiteHungerDelta, 0f, 100f);
+            Energy = Clamp(Energy + cfg.FeedBiteEnergyDelta, 0f, 100f);
         }
 
         public void OnMealFinished()
         {
-            Hunger = Clamp(Hunger - 8f, 0f, 100f);
+            Hunger = Clamp(Hunger - PetBalanceConfig.Current.MealFinishedHungerDelta, 0f, 100f);
         }
 
         public void OnCrumbEaten()
         {
-            Hunger = Clamp(Hunger - 5f, 0f, 100f);
+            Hunger = Clamp(Hunger - PetBalanceConfig.Current.CrumbHungerDelta, 0f, 100f);
         }
 
         public void OnDrankWater()
         {
             HeatExertion = 0f;
-            Energy = Clamp(Energy + 10f, 0f, 100f);
+            Energy = Clamp(Energy + PetBalanceConfig.Current.DrinkEnergyDelta, 0f, 100f);
         }
 
         public void OnSocialInteraction(float amount)

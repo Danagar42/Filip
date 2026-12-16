@@ -124,6 +124,30 @@ enum Strings {
         useEnglish ? "Thought Bubbles (Wants)" : "Хмарки думок (чого хоче)"
     }
 
+    static var optPauseInCalls: String {
+        useEnglish ? "Auto-Quiet During Calls" : "Тихий режим під час дзвінків"
+    }
+
+    static var menuPomodoro: String {
+        useEnglish ? "Focus Mode (Pomodoro)" : "Фокус-режим (Помодоро)"
+    }
+
+    static var menuPomodoro25: String {
+        useEnglish ? "25 min Work / 5 min Break" : "25 хв робота / 5 хв перерва"
+    }
+
+    static var menuPomodoro50: String {
+        useEnglish ? "50 min Work / 10 min Break" : "50 хв робота / 10 хв перерва"
+    }
+
+    static var menuPomodoroAutoRepeat: String {
+        useEnglish ? "Auto-Repeat Cycles" : "Автоповтор циклів"
+    }
+
+    static var menuPomodoroStop: String {
+        useEnglish ? "Stop Focus" : "Зупинити фокус"
+    }
+
     static var optStartup: String {
         useEnglish ? "Start with macOS" : "Запускати разом із macOS"
     }

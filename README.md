@@ -25,3 +25,6 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ## Логи та дані
 - Налаштування (Windows): `%AppData%\FrenchiePet\settings.json`
 - Логи (Windows): `%LocalAppData%\FrenchiePet\app.log`
+
+## Дизайн-рішення
+- Перелік свідомо відхилених ідей (Non-Goals): [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md)

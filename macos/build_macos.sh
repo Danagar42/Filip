@@ -31,6 +31,7 @@ chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 echo "Copying resources..."
 cp "$ROOT_DIR/frenchie_sheet.png" "$APP_BUNDLE/Contents/Resources/frenchie_sheet.png"
 cp "$ROOT_DIR/animations.json" "$APP_BUNDLE/Contents/Resources/animations.json"
+cp "$ROOT_DIR/balance.json" "$APP_BUNDLE/Contents/Resources/balance.json"
 
 echo "Generating AppIcon.icns from sprite sheet..."
 ICONSET="$BUILD_TMP/AppIcon.iconset"

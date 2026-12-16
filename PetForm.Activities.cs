@@ -834,14 +834,6 @@ namespace FrenchiePet
 
         private void UpdateLaserInput(double dtMs)
         {
-            bool escPressed = (NativeMethods.GetAsyncKeyState(0x1B) & 0x8000) != 0;
-            if (escPressed && (_laserActive || _laserMenuRequested))
-            {
-                _laserMenuRequested = false;
-                DeactivateLaserMode();
-                return;
-            }
-
             bool canUseLaser = !_forcedSleep && !_pausedForFullscreen &&
                 _state != PetState.Dragging && _state != PetState.Falling && _state != PetState.Peeking;
 
@@ -885,6 +877,7 @@ namespace FrenchiePet
             if (!_pausedForFullscreen) _laserDot.Show();
             EnsurePetOnTopOfProps();
             NativeMethods.BringToTopWithoutActivate(_laserDot.Handle);
+            RegisterLaserEscHotkey();
 
             SpawnEmotion(ParticleKind.Exclamation);
 
@@ -899,6 +892,7 @@ namespace FrenchiePet
 
         private void DeactivateLaserMode()
         {
+            UnregisterLaserEscHotkey();
             _laserActive = false;
             _laserMenuRequested = false;
             if (_laserMenuItem != null && _laserMenuItem.Checked)
@@ -1292,22 +1286,18 @@ namespace FrenchiePet
             }
         }
 
-        private void PositionTugRope(float pullOffsetX, float jitterY)
+        private void PositionTugRope(float endOffsetX, float endOffsetY, float tension01, bool isInviting)
         {
             if (_tugRope == null || _tugRope.IsDisposed) return;
 
             float pScale = PhysicsScale;
-            float mouthX = _posX + _atlas.ScaledWidth * (_facingRight ? 0.78f : 0.22f);
-            float mouthY = _posY + _atlas.TopPadding + _atlas.SpriteBodyHeight * 0.56f;
-            float ropeX = _facingRight
-                ? (mouthX - _tugRope.PropWidth * 0.16f + pullOffsetX)
-                : (mouthX - _tugRope.PropWidth * 0.84f + pullOffsetX);
-            float ropeY = mouthY - _tugRope.PropHeight * 0.5f + jitterY * pScale;
+            float mouthX = _posX + _atlas.ScaledWidth * (_facingRight ? 0.76f : 0.24f);
+            float mouthY = _posY + _atlas.TopPadding + _atlas.SpriteBodyHeight * 0.54f;
+            float defaultDir = _facingRight ? 1f : -1f;
+            float endX = mouthX + defaultDir * 44f * pScale + endOffsetX;
+            float endY = mouthY + 10f * pScale + endOffsetY;
 
-            Rectangle virt = SystemInformation.VirtualScreen;
-            ropeX = Clamp(ropeX, virt.Left, virt.Right - _tugRope.PropWidth);
-            ropeY = Clamp(ropeY, virt.Top, virt.Bottom - _tugRope.PropHeight);
-            _tugRope.SetPosition(ropeX, ropeY);
+            _tugRope.UpdateEndpoints(mouthX, mouthY, endX, endY, tension01, _tugTensionPhase, isInviting);
         }
 
         private void StartTugOfWar(bool isAutonomous)
@@ -1352,7 +1342,7 @@ namespace FrenchiePet
             }
 
             EnterState(PetState.TugOfWar);
-            PositionTugRope(0f, 0f);
+            PositionTugRope(0f, 0f, 0f, false);
             EnsurePetOnTopOfProps();
             SpawnEmotion(ParticleKind.IdeaBulb);
         }
@@ -1448,7 +1438,8 @@ namespace FrenchiePet
                     _facingRight = diffX > 0;
                     float speed = 155f * pScale;
                     MoveHorizontallyAcrossMonitors((_facingRight ? speed : -speed) * dt, wa);
-                    PositionTugRope(0f, (float)Math.Sin(_tugTimerMs * 0.02) * 2.0f);
+                    _tugTensionPhase += dt * 4f;
+                    PositionTugRope(0f, (float)Math.Sin(_tugTimerMs * 0.02) * 3.0f * pScale, 0.1f, false);
                 }
                 else
                 {
@@ -1458,7 +1449,7 @@ namespace FrenchiePet
                     _tugTimerMs = 16000.0;
                     _tugInviteHintTimerMs = 200.0;
                     SetSquash(1.12f, 0.88f);
-                    PositionTugRope(0f, 0f);
+                    PositionTugRope(0f, 0f, 0f, true);
                 }
                 return;
             }
@@ -1470,8 +1461,9 @@ namespace FrenchiePet
                 _tugTimerMs -= dtMs;
                 _tugInviteHintTimerMs -= dtMs;
 
-                float bob = (float)Math.Sin(_tugTimerMs * 0.012) * 3.5f;
-                PositionTugRope((_facingRight ? 2f : -2f) * pScale, bob);
+                _tugTensionPhase += dt * 3.2f;
+                float bob = (float)Math.Sin(_tugTimerMs * 0.012) * 4.5f * pScale;
+                PositionTugRope((_facingRight ? 4f : -4f) * pScale, bob, 0.05f, true);
 
                 if (_tugInviteHintTimerMs <= 0)
                 {
@@ -1504,15 +1496,22 @@ namespace FrenchiePet
                 _tugDurationMs += dtMs;
                 _tugTensionPhase += dt * 13f;
 
+                float mouthX = _posX + _atlas.ScaledWidth * (_facingRight ? 0.76f : 0.24f);
+                float mouthY = _posY + _atlas.TopPadding + _atlas.SpriteBodyHeight * 0.54f;
                 float rawDx = cursor.X - petCenterX;
                 if (Math.Abs(rawDx) > 8f * pScale)
                 {
                     _facingRight = rawDx > 0;
                 }
 
-                float maxStretch = 46f * pScale;
-                float pullOffset = ComputeTugPullOffset(rawDx * 0.45f, maxStretch);
-                float resistPulse = (float)Math.Sin(_tugTensionPhase) * 6.5f * pScale;
+                float maxReach = 92f * pScale;
+                float curDx = cursor.X - mouthX;
+                float curDy = cursor.Y - mouthY;
+                float curDist = (float)Math.Sqrt(curDx * curDx + curDy * curDy);
+                float clampedDist = Math.Min(maxReach, curDist);
+                float tension01 = Clamp(curDist / maxReach, 0f, 1f);
+                float endX = (curDist > 1f) ? (mouthX + (curDx / curDist) * clampedDist) : (mouthX + (_facingRight ? 40f : -40f) * pScale);
+                float endY = (curDist > 1f) ? (mouthY + (curDy / curDist) * clampedDist) : mouthY;
 
                 float slideSpeed = Clamp(rawDx * 1.15f, -95f * pScale, 95f * pScale);
                 if (Math.Abs(rawDx) > 28f * pScale)
@@ -1521,7 +1520,7 @@ namespace FrenchiePet
                 }
 
                 SetSquash(1.09f + 0.05f * (float)Math.Sin(_tugTensionPhase), 0.91f - 0.04f * (float)Math.Sin(_tugTensionPhase));
-                PositionTugRope(pullOffset + resistPulse, (float)Math.Cos(_tugTensionPhase * 1.3f) * 2.5f);
+                _tugRope.UpdateEndpoints(mouthX, mouthY, endX, endY, tension01, _tugTensionPhase, false);
 
                 _needs.Energy = Math.Max(0f, _needs.Energy - 1.1f * dt);
                 _needs.HeatExertion = Math.Min(1.08f, _needs.HeatExertion + 0.12f * dt);

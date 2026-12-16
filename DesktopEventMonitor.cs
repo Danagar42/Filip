@@ -15,16 +15,19 @@ namespace FrenchiePet
     internal sealed class DesktopEventMonitor : IDisposable
     {
         public const double TypingWindowMs = 3000.0;
-        public const int FastTypingKeyThreshold = 12;
+        public const int FastTypingKeyThreshold = 10;
+        public const double TypingPulseIntervalMs = 180.0;
+        public const uint ActiveTypingIdleThresholdMs = 450;
+        public const int MaxCursorDriftForTypingPx = 6;
         public const double PomodoroWorkThresholdMs = 90.0 * 60.0 * 1000.0;
         public const double LateNightWorkThresholdMs = 15.0 * 60.0 * 1000.0;
         public const uint BreakResetIdleThresholdMs = 180000;
 
-        private static readonly int[] TypingVirtualKeys = BuildTypingVirtualKeys();
-
-        private readonly bool[] _prevKeyDown = new bool[256];
         private readonly Queue<double> _keyTimestampsMs = new Queue<double>();
         private double _elapsedMs = 0;
+        private double _lastTypingPulseMs = -1000.0;
+        private int _lastCursorX = int.MinValue;
+        private int _lastCursorY = int.MinValue;
 
         private IntPtr _lastFgWindow = IntPtr.Zero;
         private readonly List<IntPtr> _trackedWindows = new List<IntPtr>();
@@ -146,19 +149,6 @@ namespace FrenchiePet
             }
         }
 
-        private static int[] BuildTypingVirtualKeys()
-        {
-            List<int> keys = new List<int>();
-            for (int vk = 0x30; vk <= 0x39; vk++) keys.Add(vk);
-            for (int vk = 0x41; vk <= 0x5A; vk++) keys.Add(vk);
-            keys.Add(0x20); // Space
-            keys.Add(0x08); // Backspace
-            keys.Add(0x0D); // Enter
-            keys.Add(0xBC); // Comma
-            keys.Add(0xBE); // Period
-            return keys.ToArray();
-        }
-
         public bool RecordKeyPress(double nowMs)
         {
             _keyTimestampsMs.Enqueue(nowMs);
@@ -176,24 +166,40 @@ namespace FrenchiePet
             return false;
         }
 
+        public bool RecordInputSample(double dtMs, uint idleMs, int cursorX, int cursorY)
+        {
+            if (dtMs > 0)
+            {
+                _elapsedMs += dtMs;
+            }
+
+            bool cursorMoved = false;
+            if (_lastCursorX != int.MinValue)
+            {
+                int dx = cursorX - _lastCursorX;
+                int dy = cursorY - _lastCursorY;
+                if (dx * dx + dy * dy >= MaxCursorDriftForTypingPx * MaxCursorDriftForTypingPx)
+                {
+                    cursorMoved = true;
+                }
+            }
+            _lastCursorX = cursorX;
+            _lastCursorY = cursorY;
+
+            if (!cursorMoved && idleMs < ActiveTypingIdleThresholdMs && (_elapsedMs - _lastTypingPulseMs) >= TypingPulseIntervalMs)
+            {
+                _lastTypingPulseMs = _elapsedMs;
+                return RecordKeyPress(_elapsedMs);
+            }
+
+            return false;
+        }
+
         public bool PollFastTyping(double dtMs)
         {
-            _elapsedMs += dtMs;
-            bool triggered = false;
-            for (int i = 0; i < TypingVirtualKeys.Length; i++)
-            {
-                int vk = TypingVirtualKeys[i];
-                bool isDown = (NativeMethods.GetAsyncKeyState(vk) & 0x8000) != 0;
-                if (isDown && !_prevKeyDown[vk])
-                {
-                    if (RecordKeyPress(_elapsedMs))
-                    {
-                        triggered = true;
-                    }
-                }
-                _prevKeyDown[vk] = isDown;
-            }
-            return triggered;
+            uint idleMs = NativeMethods.GetIdleTimeMs();
+            System.Drawing.Point cur = System.Windows.Forms.Cursor.Position;
+            return RecordInputSample(dtMs, idleMs, cur.X, cur.Y);
         }
 
         public bool PollWindowMinimized(double dtMs)

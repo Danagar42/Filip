@@ -437,6 +437,37 @@ namespace FrenchiePet
                 }
             }
 
+            if (_pauseInCalls && !_pausedForFullscreen && !_temporarilyHidden)
+            {
+                _callCheckTimerMs += dtMs;
+                if (_callCheckTimerMs >= 2500.0)
+                {
+                    _callCheckTimerMs = 0;
+                    bool inCall = NativeMethods.IsCallOrScreenShareActive();
+                    if (inCall && !_forcedSleep && !_sleepingFromCall)
+                    {
+                        _sleepingFromCall = true;
+                        SendToBedQuietly();
+                    }
+                    else if (!inCall && _sleepingFromCall)
+                    {
+                        _sleepingFromCall = false;
+                        if (_forcedSleep && !_pomodoro.IsActive)
+                        {
+                            WakeUpFromQuietSleep();
+                        }
+                    }
+                }
+            }
+            else if (!_pauseInCalls && _sleepingFromCall)
+            {
+                _sleepingFromCall = false;
+                if (_forcedSleep && !_pomodoro.IsActive)
+                {
+                    WakeUpFromQuietSleep();
+                }
+            }
+
             int desiredInterval = 30;
             if (_pausedForFullscreen || _temporarilyHidden)
             {
@@ -1524,7 +1555,7 @@ namespace FrenchiePet
             if (_trayIcon != null)
             {
                 string trayText = _pomodoro.IsActive
-                    ? string.Format("{0} ({1} {2})", Strings.PetName, _pomodoro.Phase == PomodoroPhase.Working ? "Фокус" : "Перерва", _pomodoro.FormatRemaining())
+                    ? string.Format("{0} ({1} {2})", Strings.PetName, _pomodoro.Phase == PomodoroPhase.Working ? Strings.PomodoroPhaseWork : Strings.PomodoroPhaseBreak, _pomodoro.FormatRemaining())
                     : Strings.FormatTrayMood(moodWord);
                 if (trayText.Length > 63)
                 {

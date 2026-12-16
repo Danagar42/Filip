@@ -92,6 +92,7 @@ namespace FrenchiePet
         [DataMember] public bool ShowFoodBowl = true;
         [DataMember] public bool ShowWaterBowl = true;
         [DataMember] public bool PauseInFullscreen = true;
+        [DataMember] public bool PauseInCalls = true;
         [DataMember] public bool PeekFromEdge = true;
         [DataMember] public bool AutonomousLife = true;
         [DataMember] public bool HotDayMode = false;
@@ -115,6 +116,8 @@ namespace FrenchiePet
         [DataMember] public bool EnableGlobalHotkey = true;
         [DataMember] public int PomodoroWorkMinutes = 25;
         [DataMember] public int PomodoroBreakMinutes = 5;
+        [DataMember] public bool PomodoroAutoRepeat = false;
+        [DataMember] public string Language = "auto";
         [DataMember] public int SavedBedX = int.MinValue;
         [DataMember] public int SavedBowlX = int.MinValue;
         [DataMember] public int SavedWaterBowlX = int.MinValue;
@@ -143,6 +146,7 @@ namespace FrenchiePet
             ShowFoodBowl = true;
             ShowWaterBowl = true;
             PauseInFullscreen = true;
+            PauseInCalls = true;
             PeekFromEdge = true;
             AutonomousLife = true;
             HotDayMode = false;
@@ -157,14 +161,17 @@ namespace FrenchiePet
             WeatherCity = "";
             ReducedMotion = false;
             EnableGlobalHotkey = true;
-            PomodoroWorkMinutes = 25;
-            PomodoroBreakMinutes = 5;
+            PetBalanceConfig cfg = PetBalanceConfig.Current;
+            PomodoroWorkMinutes = cfg.PomodoroDefaultWorkMinutes;
+            PomodoroBreakMinutes = cfg.PomodoroDefaultBreakMinutes;
+            PomodoroAutoRepeat = false;
+            Language = "auto";
             SavedBedX = int.MinValue;
             SavedBowlX = int.MinValue;
             SavedWaterBowlX = int.MinValue;
-            Energy = 82f;
-            Hunger = 22f;
-            Loneliness = 18f;
+            Energy = cfg.EnergyDefault;
+            Hunger = cfg.HungerDefault;
+            Loneliness = cfg.LonelinessDefault;
             if (LastSeenUtc == null) LastSeenUtc = "";
             if (FirstMetUtc == null) FirstMetUtc = "";
             PetsCount = 0;
@@ -279,6 +286,7 @@ namespace FrenchiePet
             if (FirstMetUtc == null) FirstMetUtc = "";
             if (LastSeenUtc == null) LastSeenUtc = "";
             if (WeatherCity == null) WeatherCity = "";
+            if (string.IsNullOrEmpty(Language)) Language = "auto";
             if (PomodoroWorkMinutes < 5) PomodoroWorkMinutes = 5;
             if (PomodoroWorkMinutes > 120) PomodoroWorkMinutes = 120;
             if (PomodoroBreakMinutes < 1) PomodoroBreakMinutes = 1;
@@ -306,10 +314,11 @@ namespace FrenchiePet
 
         public float GetBondLevel()
         {
+            PetBalanceConfig cfg = PetBalanceConfig.Current;
             int days = GetDaysTogether();
-            float dayScore = Math.Min(1.0f, (days - 1) / 14.0f);
-            float interactionScore = Math.Min(1.0f, (PetsCount + MealsFed * 2 + ToysPlayed * 2) / 60.0f);
-            return ClampRange(dayScore * 0.45f + interactionScore * 0.55f, 0f, 1f);
+            float dayScore = Math.Min(1.0f, (days - 1) / cfg.BondDaysDivisor);
+            float interactionScore = Math.Min(1.0f, (PetsCount + MealsFed * 2 + ToysPlayed * 2) / cfg.BondInteractionsDivisor);
+            return ClampRange(dayScore * cfg.BondDaysWeight + interactionScore * cfg.BondInteractionsWeight, 0f, 1f);
         }
 
         public string GetBondStageText()

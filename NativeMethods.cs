@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace FrenchiePet
 {
@@ -156,9 +157,6 @@ namespace FrenchiePet
         [DllImport("user32.dll")]
         public static extern bool IsZoomed(IntPtr hWnd);
 
-        [DllImport("user32.dll")]
-        public static extern short GetAsyncKeyState(int vKey);
-
         private static readonly uint CurrentProcessId = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -237,6 +235,9 @@ namespace FrenchiePet
 
         [DllImport("user32.dll")]
         public static extern int GetWindowTextLength(IntPtr hWnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
@@ -398,6 +399,126 @@ namespace FrenchiePet
             }
             catch
             {
+            }
+            return false;
+        }
+
+        public static bool IsCallOrScreenShareActive()
+        {
+            try
+            {
+                if (IsDeviceCapabilityInUse(@"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone")
+                    || IsDeviceCapabilityInUse(@"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam"))
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                bool found = false;
+                EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+                {
+                    if (!IsWindowVisible(hWnd) || IsIconic(hWnd)) return true;
+                    int len = GetWindowTextLength(hWnd);
+                    if (len <= 0) return true;
+                    StringBuilder sb = new StringBuilder(Math.Min(len + 1, 256));
+                    GetWindowText(hWnd, sb, sb.Capacity);
+                    string title = sb.ToString();
+                    if (IsCallWindowTitle(title, string.Empty))
+                    {
+                        found = true;
+                        return false;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+                return found;
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
+        public static bool IsCallWindowTitle(string title, string processName)
+        {
+            string t = (title ?? string.Empty).ToLowerInvariant();
+            string p = (processName ?? string.Empty).ToLowerInvariant();
+
+            if (t.Contains("zoom meeting")
+                || t.Contains("zoom workplace") && t.Contains("meeting")
+                || t.Contains("google meet")
+                || t.StartsWith("meet - ")
+                || t.Contains("is sharing your screen")
+                || t.Contains("you are screen sharing")
+                || t.Contains("надає доступ до екрана"))
+            {
+                return true;
+            }
+
+            if ((t.Contains("microsoft teams") || p.Contains("teams"))
+                && (t.Contains("call") || t.Contains("meeting") || t.Contains("дзвінок") || t.Contains("нарада") || t.Contains("sharing")))
+            {
+                return true;
+            }
+
+            if ((t.Contains("discord") || p.Contains("discord"))
+                && (t.Contains("voice connected") || t.Contains("screen share") || t.Contains("stream")))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsDeviceCapabilityInUse(string consentSubKeyPath)
+        {
+            using (RegistryKey root = Registry.CurrentUser.OpenSubKey(consentSubKeyPath, false))
+            {
+                if (root == null) return false;
+                if (HasActiveConsentSubkeys(root)) return true;
+                using (RegistryKey nonPackaged = root.OpenSubKey("NonPackaged", false))
+                {
+                    if (nonPackaged != null && HasActiveConsentSubkeys(nonPackaged))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static bool HasActiveConsentSubkeys(RegistryKey parent)
+        {
+            string[] names = parent.GetSubKeyNames();
+            for (int i = 0; i < names.Length; i++)
+            {
+                string subName = names[i];
+                if (string.Equals(subName, "NonPackaged", StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    using (RegistryKey sub = parent.OpenSubKey(subName, false))
+                    {
+                        if (sub == null) continue;
+                        object startObj = sub.GetValue("LastUsedTimeStart");
+                        object stopObj = sub.GetValue("LastUsedTimeStop");
+                        if (startObj != null && stopObj != null)
+                        {
+                            long start = Convert.ToInt64(startObj);
+                            long stop = Convert.ToInt64(stopObj);
+                            if (start > 0 && stop == 0)
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                }
             }
             return false;
         }

@@ -276,6 +276,25 @@ namespace FrenchiePet
             };
             optsMenu.DropDownItems.Add(_fullscreenMenuItem);
 
+            _pauseInCallsMenuItem = new ToolStripMenuItem(Strings.OptPauseInCalls);
+            _pauseInCallsMenuItem.CheckOnClick = true;
+            _pauseInCallsMenuItem.Checked = _pauseInCalls;
+            _pauseInCallsMenuItem.CheckedChanged += delegate
+            {
+                _pauseInCalls = _pauseInCallsMenuItem.Checked;
+                _settings.PauseInCalls = _pauseInCalls;
+                _settings.Save();
+                if (!_pauseInCalls && _sleepingFromCall)
+                {
+                    _sleepingFromCall = false;
+                    if (_forcedSleep && !_pomodoro.IsActive)
+                    {
+                        WakeUpFromQuietSleep();
+                    }
+                }
+            };
+            optsMenu.DropDownItems.Add(_pauseInCallsMenuItem);
+
             _autoUpdateMenuItem = new ToolStripMenuItem(Strings.OptAutoUpdate);
             _autoUpdateMenuItem.CheckOnClick = true;
             _autoUpdateMenuItem.Checked = _settings.AutoUpdate;
@@ -299,8 +318,15 @@ namespace FrenchiePet
             menu.Items.Add(new ToolStripSeparator());
 
             ToolStripMenuItem pomodoroMenu = new ToolStripMenuItem(Strings.MenuPomodoro);
-            pomodoroMenu.DropDownItems.Add(Strings.MenuPomodoro25, null, delegate { StartPomodoro(25, 5); });
-            pomodoroMenu.DropDownItems.Add(Strings.MenuPomodoro50, null, delegate { StartPomodoro(50, 10); });
+            pomodoroMenu.DropDownItems.Add(Strings.MenuPomodoro25, null, delegate { StartPomodoro(25, 5, _settings.PomodoroAutoRepeat); });
+            pomodoroMenu.DropDownItems.Add(Strings.MenuPomodoro50, null, delegate { StartPomodoro(50, 10, _settings.PomodoroAutoRepeat); });
+            if (_settings.PomodoroWorkMinutes != 25 && _settings.PomodoroWorkMinutes != 50)
+            {
+                pomodoroMenu.DropDownItems.Add(
+                    Strings.FormatPomodoroCustom(_settings.PomodoroWorkMinutes, _settings.PomodoroBreakMinutes),
+                    null,
+                    delegate { StartPomodoro(_settings.PomodoroWorkMinutes, _settings.PomodoroBreakMinutes, _settings.PomodoroAutoRepeat); });
+            }
             _pomodoroStopItem = new ToolStripMenuItem(Strings.MenuPomodoroStop, null, delegate { StopPomodoro(); });
             _pomodoroStopItem.Enabled = false;
             pomodoroMenu.DropDownItems.Add(new ToolStripSeparator());
@@ -677,6 +703,7 @@ namespace FrenchiePet
                 if (_sunbeam != null && !_sunbeam.IsDisposed) _sunbeam.Hide();
                 if (_laserDot != null && !_laserDot.IsDisposed) _laserDot.Hide();
                 if (_tugRope != null && !_tugRope.IsDisposed) _tugRope.Hide();
+                if (_pomodoroBadge != null && !_pomodoroBadge.IsDisposed) _pomodoroBadge.Hide();
             }
             else
             {
@@ -742,13 +769,39 @@ namespace FrenchiePet
             }
         }
 
+        private void RegisterLaserEscHotkey()
+        {
+            if (IsDisposed || !IsHandleCreated || _laserEscHotkeyRegistered) return;
+            _laserEscHotkeyRegistered = NativeMethods.RegisterHotKey(
+                Handle,
+                HotkeyLaserEscId,
+                NativeMethods.MOD_NOREPEAT,
+                VkEscape);
+        }
+
+        private void UnregisterLaserEscHotkey()
+        {
+            if (!_laserEscHotkeyRegistered) return;
+            if (!IsDisposed && IsHandleCreated)
+            {
+                NativeMethods.UnregisterHotKey(Handle, HotkeyLaserEscId);
+            }
+            _laserEscHotkeyRegistered = false;
+        }
+
         private void StartPomodoro(int workMinutes, int breakMinutes)
+        {
+            StartPomodoro(workMinutes, breakMinutes, _settings.PomodoroAutoRepeat);
+        }
+
+        private void StartPomodoro(int workMinutes, int breakMinutes, bool autoRepeat)
         {
             _settings.PomodoroWorkMinutes = workMinutes;
             _settings.PomodoroBreakMinutes = breakMinutes;
+            _settings.PomodoroAutoRepeat = autoRepeat;
             _settings.Save();
 
-            _pomodoro.Start(workMinutes, breakMinutes);
+            _pomodoro.Start(workMinutes, breakMinutes, autoRepeat);
             if (_pomodoroStopItem != null) _pomodoroStopItem.Enabled = true;
 
             if (_temporarilyHidden)
@@ -764,13 +817,24 @@ namespace FrenchiePet
         {
             if (!_pomodoro.IsActive) return;
             _pomodoro.Stop();
+            if (_pomodoroBadge != null && !_pomodoroBadge.IsDisposed && _pomodoroBadge.Visible)
+            {
+                _pomodoroBadge.Hide();
+            }
             if (_pomodoroStopItem != null) _pomodoroStopItem.Enabled = false;
             UpdateMoodStatusText();
         }
 
         private void UpdatePomodoro(double dtMs)
         {
-            if (!_pomodoro.IsActive) return;
+            if (!_pomodoro.IsActive)
+            {
+                if (_pomodoroBadge != null && !_pomodoroBadge.IsDisposed && _pomodoroBadge.Visible)
+                {
+                    _pomodoroBadge.Hide();
+                }
+                return;
+            }
 
             PomodoroEvent ev = _pomodoro.Update(dtMs);
             if (ev == PomodoroEvent.WorkFinished)
@@ -789,7 +853,93 @@ namespace FrenchiePet
                 if (_pomodoroStopItem != null) _pomodoroStopItem.Enabled = false;
                 ShowTrayBalloon(Strings.PomodoroBreakDone);
             }
+            else if (ev == PomodoroEvent.BreakFinishedRestarting)
+            {
+                if (_temporarilyHidden)
+                {
+                    SetTemporarilyHidden(false, DateTime.MinValue);
+                }
+                SendToBedQuietly();
+                ShowTrayBalloon(Strings.FormatPomodoroRestarting(_pomodoro.WorkMinutes, _pomodoro.CompletedSessions + 1));
+            }
+
+            UpdatePomodoroHoverBadge();
             UpdateMoodStatusText();
+        }
+
+        private void UpdatePomodoroHoverBadge()
+        {
+            if (!_pomodoro.IsActive || _pausedForFullscreen || _temporarilyHidden)
+            {
+                if (_pomodoroBadge != null && !_pomodoroBadge.IsDisposed && _pomodoroBadge.Visible)
+                {
+                    _pomodoroBadge.Hide();
+                }
+                return;
+            }
+
+            Point cur = Cursor.Position;
+            bool hoveringBed = false;
+            float anchorCenterX = _posX + _atlas.ScaledWidth * 0.5f;
+            float anchorTopY = _posY + _atlas.TopPadding;
+
+            if (_bed != null && !_bed.IsDisposed && _bed.Visible)
+            {
+                Rectangle bedBounds = new Rectangle(
+                    (int)Math.Floor(_bed.PosX - 8),
+                    (int)Math.Floor(_bed.PosY - 12),
+                    _bed.PropWidth + 16,
+                    _bed.PropHeight + 16);
+                if (bedBounds.Contains(cur))
+                {
+                    hoveringBed = true;
+                    anchorCenterX = _bed.CenterX;
+                    anchorTopY = _bed.PosY;
+                }
+            }
+
+            if (!hoveringBed && _isSleepingInBed)
+            {
+                Rectangle petBounds = new Rectangle(
+                    (int)Math.Floor(_posX - 6),
+                    (int)Math.Floor(_posY + _atlas.TopPadding - 6),
+                    _atlas.ScaledWidth + 12,
+                    _atlas.SpriteBodyHeight + 12);
+                if (petBounds.Contains(cur))
+                {
+                    hoveringBed = true;
+                }
+            }
+
+            if (!hoveringBed)
+            {
+                if (_pomodoroBadge != null && !_pomodoroBadge.IsDisposed && _pomodoroBadge.Visible)
+                {
+                    _pomodoroBadge.Hide();
+                }
+                return;
+            }
+
+            if (_pomodoroBadge == null || _pomodoroBadge.IsDisposed)
+            {
+                _pomodoroBadge = new PomodoroBadgeProp(PhysicsScale);
+            }
+
+            string phaseLabel = _pomodoro.Phase == PomodoroPhase.Working ? Strings.PomodoroPhaseWork : Strings.PomodoroPhaseBreak;
+            _pomodoroBadge.UpdateContent(
+                _pomodoro.FormatRemaining(),
+                phaseLabel,
+                _pomodoro.PhaseProgressRatio,
+                _pomodoro.CompletedSessions + 1,
+                PhysicsScale);
+
+            Rectangle wa = Screen.FromPoint(new Point((int)Math.Round(anchorCenterX), (int)Math.Round(anchorTopY))).WorkingArea;
+            _pomodoroBadge.PositionAbove(anchorCenterX, anchorTopY, wa);
+            if (!_pomodoroBadge.Visible)
+            {
+                _pomodoroBadge.Show();
+                NativeMethods.BringToTopWithoutActivate(_pomodoroBadge.Handle);
+            }
         }
 
         private void ShowTrayBalloon(string text)
@@ -835,13 +985,23 @@ namespace FrenchiePet
                 _settings,
                 _needs,
                 ApplySettingsFromDialog,
-                delegate { StartUpdateCheck(true); });
+                delegate { StartUpdateCheck(true); },
+                delegate
+                {
+                    if (_pomodoro.IsActive) StopPomodoro();
+                    else StartPomodoro(_settings.PomodoroWorkMinutes, _settings.PomodoroBreakMinutes, _settings.PomodoroAutoRepeat);
+                },
+                delegate { return _pomodoro.IsActive; });
             _settingsForm.FormClosed += delegate { _settingsForm = null; };
             _settingsForm.Show();
         }
 
         private void ApplySettingsFromDialog(bool weatherLocationChanged)
         {
+            bool prevEnglish = Strings.UseEnglish;
+            Strings.ApplyLanguage(_settings.Language);
+            bool languageChanged = (prevEnglish != Strings.UseEnglish);
+
             _autonomousLife = _settings.AutonomousLife;
             _reducedMotion = _settings.ReducedMotion;
             _sitOnWindows = _settings.SitOnWindows;
@@ -850,6 +1010,7 @@ namespace FrenchiePet
             _breakReminders = _settings.BreakReminders;
             _showThoughtBubbles = _settings.ShowThoughtBubbles;
             _pauseInFullscreen = _settings.PauseInFullscreen;
+            _pauseInCalls = _settings.PauseInCalls;
             _autoWeather = _settings.AutoWeather;
             _needs.HotDayMode = _settings.HotDayMode;
 
@@ -860,6 +1021,7 @@ namespace FrenchiePet
             if (_breakRemindersMenuItem != null) _breakRemindersMenuItem.Checked = _breakReminders;
             if (_thoughtBubblesMenuItem != null) _thoughtBubblesMenuItem.Checked = _showThoughtBubbles;
             if (_fullscreenMenuItem != null) _fullscreenMenuItem.Checked = _pauseInFullscreen;
+            if (_pauseInCallsMenuItem != null) _pauseInCallsMenuItem.Checked = _pauseInCalls;
             if (_autoUpdateMenuItem != null) _autoUpdateMenuItem.Checked = _settings.AutoUpdate;
             if (_startupMenuItem != null) _startupMenuItem.Checked = PetSettings.IsStartupEnabled();
 
@@ -916,7 +1078,23 @@ namespace FrenchiePet
             }
 
             ApplyGlobalHotkeySetting(_settings.EnableGlobalHotkey);
+            _pomodoro.AutoRepeat = _settings.PomodoroAutoRepeat;
             _settings.Save();
+
+            if (languageChanged)
+            {
+                ContextMenuStrip oldMenu = _menu;
+                _menu = BuildContextMenu();
+                if (_trayIcon != null)
+                {
+                    _trayIcon.ContextMenuStrip = _menu;
+                }
+                if (oldMenu != null)
+                {
+                    oldMenu.Dispose();
+                }
+                UpdateMoodStatusText();
+            }
         }
     }
 }

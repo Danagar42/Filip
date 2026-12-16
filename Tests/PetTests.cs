@@ -38,6 +38,11 @@ namespace FrenchiePet.Tests
             TestPetNeedsPickNextStateInvariants();
             TestPetSettingsV11RoundTripAndClamping();
             TestHungryEatingScattersMoreCrumbs();
+            TestSharedBalanceConfigAndSync();
+            TestKeyloggerFreeTypingSample();
+            TestCallWindowTitleDetection();
+            TestPomodoroAutoRepeatAndSessions();
+            TestLanguageSwitchingAndTugMidpoint();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -841,6 +846,80 @@ namespace FrenchiePet.Tests
             Assert(countNormal >= 1 && countNormal <= 2 && maxNormal == 10 && Math.Abs(spreadNormal - 1.0f) < 0.01f, "Normal hunger crumb scatter");
             Assert(countHungry >= 2 && countHungry <= 4 && maxHungry == 15 && spreadHungry > 1.2f, "Hungry crumb scatter is larger");
             Assert(countVeryHungry >= 4 && countVeryHungry <= 6 && maxVeryHungry == 20 && spreadVeryHungry > spreadHungry, "Very hungry crumb scatter is largest");
+        }
+
+        private static void TestSharedBalanceConfigAndSync()
+        {
+            PetBalanceConfig cfg = PetBalanceConfig.Current;
+            Assert(cfg != null, "PetBalanceConfig.Current is non-null");
+            Assert(Math.Abs(cfg.EnergyDefault - 82f) < 0.01f, "Balance EnergyDefault matches balance.json");
+            Assert(Math.Abs(cfg.BondDaysWeight + cfg.BondInteractionsWeight - 1.0f) < 0.01f, "Bond weights sum to 1.0");
+            Assert(cfg.PomodoroDefaultWorkMinutes == 25 && cfg.PomodoroDefaultBreakMinutes == 5, "Default Pomodoro minutes match balance.json");
+        }
+
+        private static void TestKeyloggerFreeTypingSample()
+        {
+            DesktopEventMonitor mon = new DesktopEventMonitor();
+            bool triggered = false;
+            for (int i = 0; i < DesktopEventMonitor.FastTypingKeyThreshold; i++)
+            {
+                if (mon.RecordInputSample(200.0, 50, 500, 500))
+                {
+                    triggered = true;
+                }
+            }
+            Assert(triggered, "Stationary cursor with fresh idleMs triggers fast typing burst");
+
+            DesktopEventMonitor mouseMon = new DesktopEventMonitor();
+            bool mouseTriggered = false;
+            for (int i = 0; i < 20; i++)
+            {
+                if (mouseMon.RecordInputSample(200.0, 50, 500 + i * 25, 500))
+                {
+                    mouseTriggered = true;
+                }
+            }
+            Assert(!mouseTriggered, "Moving mouse cursor does not trigger fast typing burst");
+        }
+
+        private static void TestCallWindowTitleDetection()
+        {
+            Assert(NativeMethods.IsCallWindowTitle("Zoom Meeting", "Zoom.exe"), "Detects Zoom Meeting");
+            Assert(NativeMethods.IsCallWindowTitle("Meet - abc-defg-hij", "chrome.exe"), "Detects Google Meet");
+            Assert(NativeMethods.IsCallWindowTitle("Microsoft Teams - Daily Standup call", "ms-teams.exe"), "Detects Teams call");
+            Assert(NativeMethods.IsCallWindowTitle("Discord | Voice Connected", "Discord.exe"), "Detects Discord voice");
+            Assert(!NativeMethods.IsCallWindowTitle("Visual Studio Code - README.md", "Code.exe"), "Ignores normal editor window");
+        }
+
+        private static void TestPomodoroAutoRepeatAndSessions()
+        {
+            PomodoroTimer timer = new PomodoroTimer();
+            timer.Start(10, 2, true);
+            Assert(timer.AutoRepeat, "AutoRepeat set on Start");
+            Assert(timer.Update(10 * 60 * 1000.0) == PomodoroEvent.WorkFinished, "Work finishes into Break");
+            Assert(timer.Update(2 * 60 * 1000.0) == PomodoroEvent.BreakFinishedRestarting, "AutoRepeat Break restarts into Working");
+            Assert(timer.CompletedSessions == 1, "CompletedSessions increments");
+            Assert(timer.Phase == PomodoroPhase.Working && timer.FormatRemaining() == "10:00", "Timer restarts at 10:00 Working");
+        }
+
+        private static void TestLanguageSwitchingAndTugMidpoint()
+        {
+            bool prevEng = Strings.UseEnglish;
+            try
+            {
+                Strings.ApplyLanguage("en");
+                Assert(Strings.UseEnglish && Strings.MenuPomodoro == "Focus Mode (Pomodoro)", "ApplyLanguage(en) switches to English");
+                Strings.ApplyLanguage("uk");
+                Assert(!Strings.UseEnglish && Strings.MenuPomodoro == "Фокус-режим (Помодоро)", "ApplyLanguage(uk) switches to Ukrainian");
+            }
+            finally
+            {
+                Strings.UseEnglish = prevEng;
+            }
+
+            System.Drawing.PointF slack = TugRopeProp.ComputeRopeMidpoint(0f, 0f, 100f, 0f, 0f, 0f);
+            System.Drawing.PointF taut = TugRopeProp.ComputeRopeMidpoint(0f, 0f, 100f, 0f, 1f, 0f);
+            Assert(slack.Y > taut.Y + 10f, "Slack tug rope sags lower than taut tug rope");
         }
     }
 }

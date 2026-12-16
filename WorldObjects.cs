@@ -602,33 +602,39 @@ namespace FrenchiePet
 
         public void RebuildGraphic(float scale)
         {
-            int px = Math.Max(2, (int)Math.Round(3f * scale));
+            int px = Math.Max(2, (int)Math.Round(1.8f * scale));
             string[] art;
             if (Kind == ToyKind.Ball)
             {
                 art = new string[]
                 {
-                    "..OOOO..",
-                    ".OXXWWO.",
-                    "OXXWXXXO",
-                    "OXXSSXXO",
-                    "OXXSSXXO",
-                    "OXXXXXDO",
-                    ".OXXDDO.",
-                    "..OOOO.."
+                    "....OOOOOO....",
+                    "..OOLLXXXXOO..",
+                    ".OLXXWWXXXXXO.",
+                    ".OXXWXXWXXXXO.",
+                    "OXXWXXXXWXXXXO",
+                    "OXXWXXXXWXXXDO",
+                    "OXXXWXXWXXXXDO",
+                    "OXXXXWWXXXXDDO",
+                    "OXXXXXXXXXDDDO",
+                    "OXXXXXXXXDDDDO",
+                    ".OXXXXXXDDDDO.",
+                    ".OXXXXDDDDDDO.",
+                    "..OODDDDDDOO..",
+                    "....OOOOOO...."
                 };
             }
             else
             {
                 art = new string[]
                 {
-                    ".OO......OO.",
-                    "OXXO....OXXO",
-                    "OXWOOOOOOXXO",
-                    ".OXXXXXXXXO.",
-                    "OXXOOOOOODDO",
-                    "ODDO....ODDO",
-                    ".OO......OO."
+                    ".OOO..........OOO.",
+                    "OLLXO........OXXXO",
+                    "OLXXOOOOOOOOOOXXXO",
+                    ".OLXXXXXXXXXXXXDO.",
+                    "OXXOOOOOOOOOODDDDO",
+                    "ODDXO........ODDD.",
+                    ".OOO..........OOO."
                 };
             }
 
@@ -641,12 +647,14 @@ namespace FrenchiePet
                 g.InterpolationMode = InterpolationMode.NearestNeighbor;
                 g.SmoothingMode = SmoothingMode.None;
 
-                Color mainColor = (Kind == ToyKind.Ball) ? Color.FromArgb(255, 162, 232, 62) : Color.FromArgb(255, 248, 240, 220);
-                Color shadeColor = (Kind == ToyKind.Ball) ? Color.FromArgb(255, 110, 178, 35) : Color.FromArgb(255, 212, 198, 172);
+                Color mainColor = (Kind == ToyKind.Ball) ? Color.FromArgb(255, 166, 232, 62) : Color.FromArgb(255, 248, 238, 214);
+                Color lightColor = (Kind == ToyKind.Ball) ? Color.FromArgb(255, 212, 250, 120) : Color.FromArgb(255, 255, 250, 238);
+                Color shadeColor = (Kind == ToyKind.Ball) ? Color.FromArgb(255, 108, 174, 34) : Color.FromArgb(255, 206, 186, 152);
                 Color stripeColor = Color.FromArgb(255, 255, 255, 255);
-                Color outline = Color.FromArgb(255, 42, 36, 44);
+                Color outline = Color.FromArgb(255, 48, 36, 32);
 
                 using (SolidBrush bMain = new SolidBrush(mainColor))
+                using (SolidBrush bLight = new SolidBrush(lightColor))
                 using (SolidBrush bShade = new SolidBrush(shadeColor))
                 using (SolidBrush bStripe = new SolidBrush(stripeColor))
                 using (SolidBrush bOut = new SolidBrush(outline))
@@ -659,6 +667,7 @@ namespace FrenchiePet
                             if (ch == '.') continue;
                             Brush b = bMain;
                             if (ch == 'O') b = bOut;
+                            else if (ch == 'L') b = bLight;
                             else if (ch == 'W' || ch == 'S') b = bStripe;
                             else if (ch == 'D') b = bShade;
                             g.FillRectangle(b, c * px, r * px, px, px);
@@ -1898,13 +1907,25 @@ namespace FrenchiePet
         public event Action GrabStarted;
         public event Action GrabReleased;
 
+        private float _scale = 1.0f;
+        private float _mouthX;
+        private float _mouthY;
+        private float _endX;
+        private float _endY;
+        private float _tension01;
+        private float _phaseTime;
+        private bool _isInviting;
+
         protected override bool SuppressDefaultDrag { get { return true; } }
 
         public TugRopeProp(float x, float y, float scale)
         {
-            PosX = x;
-            PosY = y;
-            RebuildGraphic(scale);
+            _scale = Math.Max(0.8f, scale);
+            _mouthX = x;
+            _mouthY = y;
+            _endX = x + 44f * _scale;
+            _endY = y + 14f * _scale;
+            RedrawRope();
         }
 
         protected override void OnGrabStarted()
@@ -1917,66 +1938,263 @@ namespace FrenchiePet
             if (GrabReleased != null) GrabReleased();
         }
 
-        public void SetPosition(float x, float y)
-        {
-            PosX = x;
-            PosY = y;
-            Render(false);
-        }
-
         public void RebuildGraphic(float scale)
         {
-            string[] art = new string[]
-            {
-                "..OO............OO..",
-                ".OYYO..OOOOOO..OYYO.",
-                "OYKKOOOOOOOOOOOOYYKO",
-                "OWKCRBCRBCRBCRBCKWKO",
-                "OYKKOOOOOOOOOOOOYYKO",
-                ".OYYO..OOOOOO..OYYO.",
-                "..OO............OO.."
-            };
+            _scale = Math.Max(0.8f, scale);
+            RedrawRope();
+        }
 
-            int cols = art[0].Length;
-            int rows = art.Length;
-            int px = Math.Max(2, (int)Math.Round(2.1f * scale));
+        public void UpdateEndpoints(float mouthX, float mouthY, float endX, float endY, float tension01, float phaseTime, bool isInviting)
+        {
+            _mouthX = mouthX;
+            _mouthY = mouthY;
+            _endX = endX;
+            _endY = endY;
+            _tension01 = Math.Max(0f, Math.Min(1f, tension01));
+            _phaseTime = phaseTime;
+            _isInviting = isInviting;
+            RedrawRope();
+        }
 
-            using (Bitmap bmp = new Bitmap(cols * px, rows * px, PixelFormat.Format32bppArgb))
+        public static PointF ComputeRopeMidpoint(float x0, float y0, float x1, float y1, float tension01, float phaseTime)
+        {
+            float dx = x1 - x0;
+            float dy = y1 - y0;
+            float dist = (float)Math.Sqrt(dx * dx + dy * dy);
+            float t = Math.Max(0f, Math.Min(1f, tension01));
+            float sag = (1f - t) * Math.Min(26f, 8f + dist * 0.22f);
+            float vib = t * (float)Math.Sin(phaseTime * 2.2f) * 2.8f;
+            return new PointF((x0 + x1) * 0.5f, (y0 + y1) * 0.5f + sag + vib);
+        }
+
+        private void RedrawRope()
+        {
+            float s = _scale;
+            int canvasW = Math.Max(140, (int)Math.Round(240 * s));
+            int canvasH = Math.Max(100, (int)Math.Round(150 * s));
+
+            float midWorldX = (_mouthX + _endX) * 0.5f;
+            float midWorldY = (_mouthY + _endY) * 0.5f + 10f * s;
+            float originX = midWorldX - canvasW * 0.5f;
+            float originY = midWorldY - canvasH * 0.5f;
+
+            float pad = 16f * s;
+            float x0 = Math.Max(pad, Math.Min(canvasW - pad, _mouthX - originX));
+            float y0 = Math.Max(pad, Math.Min(canvasH - pad, _mouthY - originY));
+            float x1 = Math.Max(pad, Math.Min(canvasW - pad, _endX - originX));
+            float y1 = Math.Max(pad, Math.Min(canvasH - pad, _endY - originY));
+
+            PointF ctrl = ComputeRopeMidpoint(x0, y0, x1, y1, _tension01, _phaseTime);
+
+            using (Bitmap bmp = new Bitmap(canvasW, canvasH, PixelFormat.Format32bppArgb))
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.Clear(Color.Transparent);
-                g.InterpolationMode = InterpolationMode.NearestNeighbor;
-                g.SmoothingMode = SmoothingMode.None;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
 
-                using (SolidBrush bOut = new SolidBrush(Color.FromArgb(255, 58, 38, 30)))
-                using (SolidBrush bKnot = new SolidBrush(Color.FromArgb(255, 240, 224, 192)))
-                using (SolidBrush bKnotShade = new SolidBrush(Color.FromArgb(255, 206, 184, 146)))
-                using (SolidBrush bWhite = new SolidBrush(Color.FromArgb(255, 255, 250, 240)))
-                using (SolidBrush bCream = new SolidBrush(Color.FromArgb(255, 248, 238, 214)))
-                using (SolidBrush bRed = new SolidBrush(Color.FromArgb(255, 224, 72, 68)))
-                using (SolidBrush bBlue = new SolidBrush(Color.FromArgb(255, 68, 142, 218)))
+                // Sample quadratic Bezier points along the rope
+                int segs = 18;
+                PointF[] pts = new PointF[segs + 1];
+                for (int i = 0; i <= segs; i++)
                 {
-                    for (int r = 0; r < rows; r++)
+                    float u = i / (float)segs;
+                    float inv = 1f - u;
+                    pts[i] = new PointF(
+                        inv * inv * x0 + 2f * inv * u * ctrl.X + u * u * x1,
+                        inv * inv * y0 + 2f * inv * u * ctrl.Y + u * u * y1);
+                }
+
+                // Warm dark outline
+                using (Pen pOut = new Pen(Color.FromArgb(255, 58, 38, 30), Math.Max(7f, 8.5f * s)))
+                {
+                    pOut.StartCap = LineCap.Round;
+                    pOut.EndCap = LineCap.Round;
+                    pOut.LineJoin = LineJoin.Round;
+                    g.DrawLines(pOut, pts);
+                }
+
+                // Cream base cord
+                using (Pen pBase = new Pen(Color.FromArgb(255, 246, 234, 206), Math.Max(4.5f, 5.5f * s)))
+                {
+                    pBase.StartCap = LineCap.Round;
+                    pBase.EndCap = LineCap.Round;
+                    pBase.LineJoin = LineJoin.Round;
+                    g.DrawLines(pBase, pts);
+                }
+
+                // Alternating red & blue braided stripes
+                float stripeWidth = Math.Max(3.2f, 4.2f * s);
+                using (Pen pRed = new Pen(Color.FromArgb(255, 224, 74, 68), stripeWidth))
+                using (Pen pBlue = new Pen(Color.FromArgb(255, 66, 140, 216), stripeWidth))
+                {
+                    pRed.StartCap = LineCap.Round;
+                    pRed.EndCap = LineCap.Round;
+                    pBlue.StartCap = LineCap.Round;
+                    pBlue.EndCap = LineCap.Round;
+                    for (int i = 1; i < segs - 1; i += 2)
                     {
-                        string line = art[r];
-                        for (int c = 0; c < cols; c++)
-                        {
-                            char ch = line[c];
-                            if (ch == '.') continue;
-                            Brush b = bCream;
-                            if (ch == 'O') b = bOut;
-                            else if (ch == 'Y') b = bKnot;
-                            else if (ch == 'K') b = bKnotShade;
-                            else if (ch == 'W') b = bWhite;
-                            else if (ch == 'R') b = bRed;
-                            else if (ch == 'B') b = bBlue;
-                            g.FillRectangle(b, c * px, r * px, px, px);
-                        }
+                        g.DrawLine((i / 2) % 2 == 0 ? pRed : pBlue, pts[i], pts[i + 1]);
+                    }
+                }
+
+                // Inviting pulse ring on the free knot
+                if (_isInviting)
+                {
+                    float pulse = 0.5f + 0.5f * (float)Math.Sin(_phaseTime * 3.0f);
+                    float ringR = (10f + pulse * 4f) * s;
+                    using (Pen glow = new Pen(Color.FromArgb((int)(95 + pulse * 90), 245, 162, 66), 2.2f * s))
+                    {
+                        g.DrawEllipse(glow, x1 - ringR, y1 - ringR, ringR * 2f, ringR * 2f);
+                    }
+                }
+
+                // Knots & frayed tassels at both ends
+                DrawKnot(g, x0, y0, s, false);
+                DrawKnot(g, x1, y1, s, true);
+
+                SetPropBitmap(bmp);
+            }
+
+            PosX = originX;
+            PosY = originY;
+            Render(false);
+        }
+
+        private static void DrawKnot(Graphics g, float cx, float cy, float s, bool withTassels)
+        {
+            float r = 6.2f * s;
+            if (withTassels)
+            {
+                using (Pen tOut = new Pen(Color.FromArgb(255, 58, 38, 30), 2.2f * s))
+                using (Pen tCream = new Pen(Color.FromArgb(255, 240, 224, 192), 1.4f * s))
+                {
+                    tOut.StartCap = LineCap.Round;
+                    tOut.EndCap = LineCap.Round;
+                    tCream.StartCap = LineCap.Round;
+                    tCream.EndCap = LineCap.Round;
+                    g.DrawLine(tOut, cx + 2f * s, cy - 2f * s, cx + 9f * s, cy - 5f * s);
+                    g.DrawLine(tOut, cx + 2f * s, cy + 2f * s, cx + 9f * s, cy + 5f * s);
+                    g.DrawLine(tCream, cx + 2f * s, cy - 2f * s, cx + 9f * s, cy - 5f * s);
+                    g.DrawLine(tCream, cx + 2f * s, cy + 2f * s, cx + 9f * s, cy + 5f * s);
+                }
+            }
+
+            using (SolidBrush bOut = new SolidBrush(Color.FromArgb(255, 58, 38, 30)))
+            using (SolidBrush bKnot = new SolidBrush(Color.FromArgb(255, 242, 226, 194)))
+            using (SolidBrush bHigh = new SolidBrush(Color.FromArgb(255, 255, 250, 236)))
+            {
+                g.FillEllipse(bOut, cx - r - 1.5f * s, cy - r - 1.5f * s, (r + 1.5f * s) * 2f, (r + 1.5f * s) * 2f);
+                g.FillEllipse(bKnot, cx - r, cy - r, r * 2f, r * 2f);
+                g.FillEllipse(bHigh, cx - r * 0.55f, cy - r * 0.55f, r * 0.85f, r * 0.7f);
+            }
+        }
+    }
+
+    internal sealed class PomodoroBadgeProp : LayeredPropForm
+    {
+        private string _lastKey = string.Empty;
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= NativeMethods.WS_EX_TRANSPARENT;
+                return cp;
+            }
+        }
+
+        public PomodoroBadgeProp(float scale)
+        {
+            UpdateContent("25:00", "Focus", 0.0, 1, scale);
+        }
+
+        public void UpdateContent(string timeText, string phaseLabel, double progressRatio, int sessionNumber, float scale)
+        {
+            int pct = (int)Math.Round(progressRatio * 100.0);
+            string key = timeText + "|" + phaseLabel + "|" + pct.ToString() + "|" + sessionNumber.ToString() + "|" + ((int)Math.Round(scale * 10)).ToString();
+            if (string.Equals(_lastKey, key, StringComparison.Ordinal))
+            {
+                return;
+            }
+            _lastKey = key;
+
+            float s = Math.Max(0.9f, scale);
+            int w = (int)Math.Round(132 * s);
+            int h = (int)Math.Round(38 * s);
+
+            using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
+                int r = (int)Math.Round(10 * s);
+                Rectangle rect = new Rectangle(1, 1, w - 3, h - 3);
+                using (GraphicsPath path = CreateRoundedRectPath(rect, r))
+                {
+                    using (SolidBrush bg = new SolidBrush(Color.FromArgb(244, 255, 250, 243)))
+                    {
+                        g.FillPath(bg, path);
+                    }
+                    using (Pen border = new Pen(Color.FromArgb(230, 214, 196, 178), 1.4f))
+                    {
+                        g.DrawPath(border, path);
+                    }
+                }
+
+                string title = sessionNumber > 1
+                    ? string.Format("{0} #{1}  {2}", phaseLabel, sessionNumber, timeText)
+                    : string.Format("{0}  {1}", phaseLabel, timeText);
+
+                using (Font f = new Font("Segoe UI", 8.5f * s, FontStyle.Bold, GraphicsUnit.Point))
+                using (SolidBrush ink = new SolidBrush(Color.FromArgb(255, 58, 42, 34)))
+                {
+                    StringFormat sf = new StringFormat();
+                    sf.Alignment = StringAlignment.Center;
+                    sf.LineAlignment = StringAlignment.Center;
+                    g.DrawString(title, f, ink, new RectangleF(4 * s, 2 * s, w - 8 * s, 21 * s), sf);
+                }
+
+                int barX = (int)Math.Round(10 * s);
+                int barY = h - (int)Math.Round(11 * s);
+                int barW = w - barX * 2;
+                int barH = Math.Max(4, (int)Math.Round(5 * s));
+                using (SolidBrush track = new SolidBrush(Color.FromArgb(255, 232, 220, 206)))
+                {
+                    g.FillRectangle(track, barX, barY, barW, barH);
+                }
+                int fillW = (int)Math.Round(barW * Math.Max(0.0, Math.Min(1.0, progressRatio)));
+                if (fillW > 0)
+                {
+                    using (SolidBrush fill = new SolidBrush(Color.FromArgb(255, 230, 126, 34)))
+                    {
+                        g.FillRectangle(fill, barX, barY, fillW, barH);
                     }
                 }
 
                 SetPropBitmap(bmp);
             }
+        }
+
+        public void PositionAbove(float centerX, float topY, Rectangle workArea)
+        {
+            PosX = Clamp(centerX - PropWidth * 0.5f, workArea.Left + 4f, workArea.Right - PropWidth - 4f);
+            PosY = Math.Max(workArea.Top + 4f, topY - PropHeight - 6f);
+            Render(false);
+        }
+
+        private static GraphicsPath CreateRoundedRectPath(Rectangle rect, int radius)
+        {
+            int d = radius * 2;
+            GraphicsPath path = new GraphicsPath();
+            path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+            path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+            path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+            path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
         }
     }
 }

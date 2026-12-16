@@ -1,10 +1,30 @@
 using System;
+using System.Globalization;
 
 namespace FrenchiePet
 {
     internal static class Strings
     {
         public static bool UseEnglish { get; set; }
+
+        public static void ApplyLanguage(string languageSetting)
+        {
+            if (string.Equals(languageSetting, "en", StringComparison.OrdinalIgnoreCase))
+            {
+                UseEnglish = true;
+            }
+            else if (string.Equals(languageSetting, "uk", StringComparison.OrdinalIgnoreCase))
+            {
+                UseEnglish = false;
+            }
+            else
+            {
+                UseEnglish = !string.Equals(
+                    CultureInfo.CurrentUICulture.TwoLetterISOLanguageName,
+                    "uk",
+                    StringComparison.OrdinalIgnoreCase);
+            }
+        }
 
         public static string PetName
         {
@@ -133,6 +153,7 @@ namespace FrenchiePet
         public static string OptBreakReminders { get { return UseEnglish ? "Break Reminders (Pomodoro && Late Night)" : "Турбота про перерви (90 хв і ніч)"; } }
         public static string OptThoughtBubbles { get { return UseEnglish ? "Thought Bubbles (Wants)" : "Хмарки думок (чого хоче)"; } }
         public static string OptFullscreenPause { get { return UseEnglish ? "Auto-Pause in Fullscreen" : "Пауза в повноекранному режимі"; } }
+        public static string OptPauseInCalls { get { return UseEnglish ? "Auto-Quiet During Calls" : "Тихий режим під час дзвінків"; } }
         public static string OptAutoUpdate { get { return UseEnglish ? "Auto-Update on Startup" : "Авто-оновлення при старті"; } }
         public static string OptStartup { get { return UseEnglish ? "Start with Windows" : "Запускати разом із Windows"; } }
         public static string MenuCheckUpdates { get { return UseEnglish ? "Check for Updates..." : "Перевірити оновлення..."; } }
@@ -215,35 +236,60 @@ namespace FrenchiePet
                 : string.Format("{0} (разом {1} дн.): {2} • {3} • {4}", PetName, days, hungerTag, energyTag, socialTag);
         }
 
-        public static string MenuFriendship { get { return "Наша дружба..."; } }
-        public static string MenuPomodoro { get { return "Фокус-режим (Помодоро)"; } }
-        public static string MenuPomodoro25 { get { return "25 хв робота / 5 хв перерва"; } }
-        public static string MenuPomodoro50 { get { return "50 хв робота / 10 хв перерва"; } }
-        public static string MenuPomodoroStop { get { return "Зупинити фокус"; } }
-        public static string MenuHidePet { get { return "Сховати Філіпа"; } }
-        public static string MenuHide30Min { get { return "На 30 хв"; } }
-        public static string MenuHide1Hour { get { return "На 1 год"; } }
-        public static string MenuShowNow { get { return "Показати зараз"; } }
-        public static string MenuOpenSettings { get { return "Параметри..."; } }
+        public static string MenuFriendship { get { return UseEnglish ? "Our Friendship..." : "Наша дружба..."; } }
+        public static string MenuPomodoro { get { return UseEnglish ? "Focus Mode (Pomodoro)" : "Фокус-режим (Помодоро)"; } }
+        public static string MenuPomodoro25 { get { return UseEnglish ? "25 min Work / 5 min Break" : "25 хв робота / 5 хв перерва"; } }
+        public static string MenuPomodoro50 { get { return UseEnglish ? "50 min Work / 10 min Break" : "50 хв робота / 10 хв перерва"; } }
+        public static string MenuPomodoroStop { get { return UseEnglish ? "Stop Focus" : "Зупинити фокус"; } }
+        public static string PomodoroPhaseWork { get { return UseEnglish ? "Focus" : "Фокус"; } }
+        public static string PomodoroPhaseBreak { get { return UseEnglish ? "Break" : "Перерва"; } }
+        public static string MenuHidePet { get { return UseEnglish ? "Hide Mini Filip" : "Сховати Філіпа"; } }
+        public static string MenuHide30Min { get { return UseEnglish ? "For 30 min" : "На 30 хв"; } }
+        public static string MenuHide1Hour { get { return UseEnglish ? "For 1 hour" : "На 1 год"; } }
+        public static string MenuShowNow { get { return UseEnglish ? "Show Now" : "Показати зараз"; } }
+        public static string MenuOpenSettings { get { return UseEnglish ? "Preferences..." : "Параметри..."; } }
+
+        public static string FormatPomodoroCustom(int workMinutes, int breakMinutes)
+        {
+            return UseEnglish
+                ? string.Format("{0} min Work / {1} min Break (Custom)", workMinutes, breakMinutes)
+                : string.Format("{0} хв робота / {1} хв перерва (Свій)", workMinutes, breakMinutes);
+        }
 
         public static string FormatPomodoroStarted(int workMinutes)
         {
-            return string.Format("Фокус-режим: {0} хв. Міні Філіп поспить, щоб не заважати.", workMinutes);
+            return UseEnglish
+                ? string.Format("Focus mode: {0} min. Mini Filip will nap so he won't distract you.", workMinutes)
+                : string.Format("Фокус-режим: {0} хв. Міні Філіп поспить, щоб не заважати.", workMinutes);
         }
 
         public static string FormatPomodoroWorkDone(int breakMinutes)
         {
-            return string.Format("Фокус-сесія завершена! Час перерви ({0} хв).", breakMinutes);
+            return UseEnglish
+                ? string.Format("Focus session complete! Time for a {0} min break.", breakMinutes)
+                : string.Format("Фокус-сесія завершена! Час перерви ({0} хв).", breakMinutes);
+        }
+
+        public static string FormatPomodoroRestarting(int workMinutes, int sessionNum)
+        {
+            return UseEnglish
+                ? string.Format("Break finished! Starting focus session #{0} ({1} min).", sessionNum, workMinutes)
+                : string.Format("Перерва закінчилась! Починаємо фокус-сесію #{0} ({1} хв).", sessionNum, workMinutes);
         }
 
         public static string PomodoroBreakDone
         {
-            get { return "Перерва закінчилась! Готовий до нової фокус-сесії."; }
+            get
+            {
+                return UseEnglish
+                    ? "Break finished! Ready for a new focus session."
+                    : "Перерва закінчилась! Готовий до нової фокус-сесії.";
+            }
         }
 
         public static string FormatUpdatedNotes(string notes)
         {
-            return "Оновлено: " + notes;
+            return (UseEnglish ? "Updated: " : "Оновлено: ") + notes;
         }
     }
 }

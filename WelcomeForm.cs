@@ -1,12 +1,20 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace FrenchiePet
 {
     internal sealed class WelcomeForm : Form
     {
+        private static readonly Color BgCanvas = Color.FromArgb(255, 251, 245);
+        private static readonly Color CardBg = Color.FromArgb(246, 239, 230);
+        private static readonly Color CardBorder = Color.FromArgb(228, 215, 200);
+        private static readonly Color AccentOrange = Color.FromArgb(230, 126, 34);
+        private static readonly Color InkDark = Color.FromArgb(46, 36, 30);
+        private static readonly Color InkMuted = Color.FromArgb(110, 92, 80);
+
         private readonly List<Font> _ownedFonts = new List<Font>();
 
         public WelcomeForm(Icon appIcon, int daysTogether, int petsCount, string bondStage)
@@ -14,8 +22,10 @@ namespace FrenchiePet
             float dpi = NativeMethods.GetDpiScaleForPoint(Cursor.Position);
             if (dpi < 1.0f) dpi = 1.0f;
 
-            int pad = ScalePx(24, dpi);
-            int contentW = ScalePx(392, dpi);
+            int pad = ScalePx(22, dpi);
+            int contentW = ScalePx(404, dpi);
+            int cardPad = ScalePx(14, dpi);
+            int innerW = contentW - cardPad * 2;
 
             Text = Strings.UseEnglish ? "Meet Mini Filip" : "Знайомство з Міні Філіпом";
             AutoScaleMode = AutoScaleMode.None;
@@ -25,8 +35,8 @@ namespace FrenchiePet
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
-            BackColor = Color.FromArgb(255, 251, 245);
-            ForeColor = Color.FromArgb(46, 36, 30);
+            BackColor = BgCanvas;
+            ForeColor = InkDark;
 
             if (appIcon != null)
             {
@@ -41,11 +51,11 @@ namespace FrenchiePet
             Font titleFont = new Font("Segoe UI", 15f, FontStyle.Bold);
             _ownedFonts.Add(titleFont);
             title.Font = titleFont;
-            title.ForeColor = Color.FromArgb(46, 36, 30);
+            title.ForeColor = InkDark;
             title.Location = new Point(pad, y);
             title.Text = Strings.UseEnglish ? "Hi! I'm Mini Filip" : "Привіт! Я Міні Філіп";
             Controls.Add(title);
-            y += title.PreferredHeight + ScalePx(6, dpi);
+            y += title.PreferredHeight + ScalePx(4, dpi);
 
             Label subtitle = new Label();
             subtitle.AutoSize = true;
@@ -53,7 +63,7 @@ namespace FrenchiePet
             Font subtitleFont = new Font("Segoe UI", 9.5f, FontStyle.Regular);
             _ownedFonts.Add(subtitleFont);
             subtitle.Font = subtitleFont;
-            subtitle.ForeColor = Color.FromArgb(110, 92, 80);
+            subtitle.ForeColor = InkMuted;
             subtitle.Location = new Point(pad, y);
             if (petsCount > 0)
             {
@@ -68,7 +78,7 @@ namespace FrenchiePet
                     : "Твій маленький французький бульдог на робочому столі.";
             }
             Controls.Add(subtitle);
-            y += subtitle.PreferredHeight + ScalePx(16, dpi);
+            y += subtitle.PreferredHeight + ScalePx(14, dpi);
 
             string[,] tips = Strings.UseEnglish
                 ? new string[,]
@@ -77,8 +87,8 @@ namespace FrenchiePet
                     { "Play", "Boop his nose (sneeze!), poke ears, or drag him around" },
                     { "Feed", "Click his food bowl when it's empty" },
                     { "Quiet sleep", "Click his orange bed or click Mini Filip 5 times (2 clicks to wake)" },
-                    { "Toys & autonomy", "Brings out balls/bones, chases butterflies, and basks in sunbeams on his own; you can also toss toys or use the laser via the tray menu or Shift + Right-Click" },
-                    { "Never gets in the way", "Auto-hides in fullscreen apps and naps when you're away" }
+                    { "Toys & autonomy", "Brings out balls/bones, chases butterflies, and basks in sunbeams on his own; toss toys or use the laser via tray menu or Shift + Right-Click" },
+                    { "Never gets in the way", "Auto-hides in fullscreen apps, naps during calls, and rests when you're away" }
                 }
                 : new string[,]
                 {
@@ -86,27 +96,33 @@ namespace FrenchiePet
                     { "Погратися", "тицьни в носик (чхне!) або у вушка; перетягни мишкою" },
                     { "Погодувати", "клікни по мисці з кормом" },
                     { "Тихий режим", "клікни по лежанці або 5 швидких кліків по Міні Філіпу (2 кліки — розбудити)" },
-                    { "Іграшки та життя", "сам дістає м'ячик чи кісточку, ловить метеликів і гріється на сонечку; також можна кидати іграшки або вмикати лазер через меню в треї чи Shift + ПКМ" },
-                    { "Не заважає", "сам ховається у повноекранних відео та іграх і засинає, коли відходиш від ПК" }
+                    { "Іграшки та життя", "сам дістає м'ячик чи кісточку, ловить метеликів і гріється на сонечку; також можна кидати іграшки через меню в треї чи Shift + ПКМ" },
+                    { "Не заважає", "сам ховається у повноекранних відео та іграх, дрімає під час дзвінків і засинає, коли відходиш від ПК" }
                 };
 
             Font bodyFont = new Font("Segoe UI", 9.2f, FontStyle.Regular);
             _ownedFonts.Add(bodyFont);
 
+            WarmCardPanel tipsCard = new WarmCardPanel(ScalePx(12, dpi), CardBg, CardBorder);
+            tipsCard.Location = new Point(pad, y);
+            int ty = ScalePx(12, dpi);
             for (int i = 0; i < tips.GetLength(0); i++)
             {
                 Label row = new Label();
                 row.AutoSize = true;
-                row.MaximumSize = new Size(contentW, 0);
-                row.Location = new Point(pad, y);
+                row.MaximumSize = new Size(innerW, 0);
+                row.Location = new Point(cardPad, ty);
                 row.Font = bodyFont;
-                row.ForeColor = Color.FromArgb(58, 46, 39);
+                row.BackColor = Color.Transparent;
+                row.ForeColor = InkDark;
                 row.Text = "• " + tips[i, 0] + " — " + tips[i, 1];
-                Controls.Add(row);
-                y += row.PreferredHeight + ScalePx(8, dpi);
+                tipsCard.Controls.Add(row);
+                ty += row.PreferredHeight + ScalePx(8, dpi);
             }
+            tipsCard.Size = new Size(contentW, ty + ScalePx(6, dpi));
+            Controls.Add(tipsCard);
+            y += tipsCard.Height + ScalePx(16, dpi);
 
-            y += ScalePx(10, dpi);
             int btnW = ScalePx(140, dpi);
             int btnH = ScalePx(36, dpi);
             int clientW = contentW + pad * 2;
@@ -120,14 +136,14 @@ namespace FrenchiePet
             okBtn.Location = new Point((clientW - btnW) / 2, y);
             okBtn.FlatStyle = FlatStyle.Flat;
             okBtn.FlatAppearance.BorderSize = 0;
-            okBtn.BackColor = Color.FromArgb(230, 126, 34);
+            okBtn.BackColor = AccentOrange;
             okBtn.ForeColor = Color.White;
             okBtn.Cursor = Cursors.Hand;
             okBtn.Click += delegate { Close(); };
             Controls.Add(okBtn);
             AcceptButton = okBtn;
 
-            ClientSize = new Size(clientW, y + btnH + ScalePx(20, dpi));
+            ClientSize = new Size(clientW, y + btnH + ScalePx(18, dpi));
         }
 
         private static int ScalePx(int px, float dpi)
@@ -149,6 +165,46 @@ namespace FrenchiePet
                 _ownedFonts.Clear();
             }
             base.Dispose(disposing);
+        }
+
+        private sealed class WarmCardPanel : Panel
+        {
+            private readonly int _radius;
+            private readonly Color _fillColor;
+            private readonly Color _borderColor;
+
+            public WarmCardPanel(int radius, Color fillColor, Color borderColor)
+            {
+                _radius = radius;
+                _fillColor = fillColor;
+                _borderColor = borderColor;
+                DoubleBuffered = true;
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                base.OnPaint(e);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
+                int d = Math.Max(2, _radius * 2);
+                using (GraphicsPath path = new GraphicsPath())
+                {
+                    path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+                    path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+                    path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+                    path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+                    path.CloseFigure();
+
+                    using (SolidBrush bg = new SolidBrush(_fillColor))
+                    {
+                        e.Graphics.FillPath(bg, path);
+                    }
+                    using (Pen pen = new Pen(_borderColor, 1f))
+                    {
+                        e.Graphics.DrawPath(pen, path);
+                    }
+                }
+            }
         }
     }
 }

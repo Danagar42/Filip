@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let weatherService = WeatherService()
     private var weatherTimer: Timer?
     private var timer: Timer?
+    private var callCheckAccum: Double = 0
     private var lastTick: TimeInterval = ProcessInfo.processInfo.systemUptime
     private var escMonitor: Any?
 
@@ -119,9 +120,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         engine.update(dt: dt, screen: screen, mouse: NSEvent.mouseLocation)
+        callCheckAccum += dt
+        if callCheckAccum >= 2.5 {
+            callCheckAccum = 0
+            updateCallQuietState(screen: screen)
+        }
         syncPetWindowFrame()
         petView.needsDisplay = true
         overlayView.needsDisplay = true
+    }
+
+    private func updateCallQuietState(screen: NSRect) {
+        guard engine.settings.pauseInCalls else {
+            if engine.sleepingFromCall {
+                engine.sleepingFromCall = false
+                if engine.quietMode {
+                    engine.toggleQuietMode(screen: screen)
+                }
+            }
+            return
+        }
+
+        let active = isCallWindowOrAppActive()
+        if active && !engine.quietMode && !engine.sleepingFromCall {
+            engine.sleepingFromCall = true
+            engine.toggleQuietMode(screen: screen)
+        } else if !active && engine.sleepingFromCall {
+            engine.sleepingFromCall = false
+            if engine.quietMode {
+                engine.toggleQuietMode(screen: screen)
+            }
+        }
+    }
+
+    private func isCallWindowOrAppActive() -> Bool {
+        guard let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        let callKeywords = ["zoom meeting", "google meet", "meet - ", "microsoft teams", "is sharing your screen", "sharing screen"]
+        for info in windowList {
+            let title = (info[kCGWindowName as String] as? String ?? "").lowercased()
+            if title.isEmpty { continue }
+            for kw in callKeywords {
+                if title.contains(kw) { return true }
+            }
+        }
+        return false
     }
 
     private func syncPetWindowFrame() {
@@ -253,11 +297,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         addToggleItem(to: settingsMenu, title: weatherTitle, checked: engine.settings.autoWeather, action: #selector(toggleAutoWeather))
         addToggleItem(to: settingsMenu, title: Strings.optThoughtBubbles, checked: engine.settings.thoughtBubbles, action: #selector(toggleThoughts))
+        addToggleItem(to: settingsMenu, title: Strings.optPauseInCalls, checked: engine.settings.pauseInCalls, action: #selector(togglePauseInCalls))
         addToggleItem(to: settingsMenu, title: Strings.optStartup, checked: isStartupEnabled, action: #selector(toggleStartup))
         settingsMenu.addItem(.separator())
         addActionItem(to: settingsMenu, title: Strings.optLanguage, action: #selector(toggleLanguage))
         settingsItem.submenu = settingsMenu
         menu.addItem(settingsItem)
+
+        let pomoItem = NSMenuItem(title: engine.pomodoro.isActive ? "\(Strings.menuPomodoro) (\(engine.pomodoro.formatRemaining()))" : Strings.menuPomodoro, action: nil, keyEquivalent: "")
+        let pomoMenu = NSMenu()
+        addActionItem(to: pomoMenu, title: Strings.menuPomodoro25, action: #selector(startPomodoro25))
+        addActionItem(to: pomoMenu, title: Strings.menuPomodoro50, action: #selector(startPomodoro50))
+        addToggleItem(to: pomoMenu, title: Strings.menuPomodoroAutoRepeat, checked: engine.settings.pomodoroAutoRepeat, action: #selector(togglePomodoroAutoRepeat))
+        pomoMenu.addItem(.separator())
+        if engine.pomodoro.isActive {
+            addActionItem(to: pomoMenu, title: Strings.menuPomodoroStop, action: #selector(stopPomodoro))
+        }
+        pomoItem.submenu = pomoMenu
+        menu.addItem(pomoItem)
 
         menu.addItem(.separator())
         addActionItem(to: menu, title: Strings.menuHowToPlay, action: #selector(showHelp))
@@ -329,6 +386,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     @objc private func toggleThoughts() { engine.settings.thoughtBubbles.toggle(); engine.settings.save() }
+    @objc private func togglePauseInCalls() { engine.settings.pauseInCalls.toggle(); engine.settings.save() }
+    @objc private func startPomodoro25() {
+        engine.pomodoro.start(workMinutes: 25, breakMinutes: 5, autoRepeat: engine.settings.pomodoroAutoRepeat)
+        if !engine.quietMode { engine.toggleQuietMode(screen: currentScreen) }
+    }
+    @objc private func startPomodoro50() {
+        engine.pomodoro.start(workMinutes: 50, breakMinutes: 10, autoRepeat: engine.settings.pomodoroAutoRepeat)
+        if !engine.quietMode { engine.toggleQuietMode(screen: currentScreen) }
+    }
+    @objc private func togglePomodoroAutoRepeat() {
+        engine.settings.pomodoroAutoRepeat.toggle()
+        engine.pomodoro.autoRepeat = engine.settings.pomodoroAutoRepeat
+        engine.settings.save()
+    }
+    @objc private func stopPomodoro() { engine.pomodoro.stop() }
 
     private var launchAgentURL: URL {
         FileManager.default.homeDirectoryForCurrentUser

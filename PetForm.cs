@@ -23,7 +23,7 @@ namespace FrenchiePet
         private readonly System.Windows.Forms.Timer _tickTimer;
         private readonly Random _rng = new Random();
         private readonly NotifyIcon _trayIcon;
-        private readonly ContextMenuStrip _menu;
+        private ContextMenuStrip _menu;
 
         private readonly List<FloatingParticle> _particles = new List<FloatingParticle>();
         private readonly List<BalloonProp> _balloons = new List<BalloonProp>();
@@ -39,6 +39,7 @@ namespace FrenchiePet
         private SunbeamProp _sunbeam;
         private TreasureProp _carriedTreasure;
         private TugRopeProp _tugRope;
+        private PomodoroBadgeProp _pomodoroBadge;
 
         private ToolStripMenuItem _quietSleepMenuItem;
         private ToolStripMenuItem _moodStatusMenuItem;
@@ -50,6 +51,7 @@ namespace FrenchiePet
         private ToolStripMenuItem _waterBowlMenuItem;
         private ToolStripMenuItem _umbrellaMenuItem;
         private ToolStripMenuItem _fullscreenMenuItem;
+        private ToolStripMenuItem _pauseInCallsMenuItem;
         private ToolStripMenuItem _peekMenuItem;
         private ToolStripMenuItem _hotDayMenuItem;
         private ToolStripMenuItem _autoWeatherMenuItem;
@@ -64,12 +66,15 @@ namespace FrenchiePet
         private ToolStripMenuItem _size2xItem;
         private const int HotkeyToggleHideId = 0x4649;
         private const uint VkF = 0x46;
+        private const int HotkeyLaserEscId = 0x464A;
+        private const uint VkEscape = 0x1B;
 
         private readonly PomodoroTimer _pomodoro = new PomodoroTimer();
         private bool _reducedMotion = false;
         private bool _temporarilyHidden = false;
         private DateTime _hiddenUntilUtc = DateTime.MinValue;
         private bool _hotkeyRegistered = false;
+        private bool _laserEscHotkeyRegistered = false;
         private DateTime _lastLunchReactionDate = DateTime.MinValue;
         private DateTime _lastMondaySleepyDate = DateTime.MinValue;
         private DateTime _lastFridayJoyDate = DateTime.MinValue;
@@ -85,6 +90,9 @@ namespace FrenchiePet
         private bool _sitOnWindows = true;
         private bool _pauseInFullscreen = true;
         private bool _pausedForFullscreen = false;
+        private bool _pauseInCalls = true;
+        private bool _sleepingFromCall = false;
+        private double _callCheckTimerMs = 0;
         private bool _peekEnabled = true;
         private bool _autonomousLife = true;
         private float _sizeMultiplier = 1.0f;
@@ -325,6 +333,7 @@ namespace FrenchiePet
         {
             _atlas = atlas;
             _settings = PetSettings.Load();
+            Strings.ApplyLanguage(_settings.Language);
             if (string.IsNullOrEmpty(_settings.FirstMetUtc))
             {
                 _settings.FirstMetUtc = DateTime.UtcNow.ToString("O");
@@ -349,6 +358,7 @@ namespace FrenchiePet
             _sizeMultiplier = _settings.SizeMultiplier;
             _sitOnWindows = _settings.SitOnWindows;
             _pauseInFullscreen = _settings.PauseInFullscreen;
+            _pauseInCalls = _settings.PauseInCalls;
             _peekEnabled = _settings.PeekFromEdge;
             _autonomousLife = _settings.AutonomousLife;
             _autoWeather = _settings.AutoWeather;
@@ -506,10 +516,20 @@ namespace FrenchiePet
                 }
                 return;
             }
-            if (m.Msg == NativeMethods.WM_HOTKEY && m.WParam.ToInt32() == HotkeyToggleHideId)
+            if (m.Msg == NativeMethods.WM_HOTKEY)
             {
-                SetTemporarilyHidden(!_temporarilyHidden, DateTime.MinValue);
-                return;
+                int id = m.WParam.ToInt32();
+                if (id == HotkeyToggleHideId)
+                {
+                    SetTemporarilyHidden(!_temporarilyHidden, DateTime.MinValue);
+                    return;
+                }
+                if (id == HotkeyLaserEscId)
+                {
+                    _laserMenuRequested = false;
+                    DeactivateLaserMode();
+                    return;
+                }
             }
             base.WndProc(ref m);
         }
@@ -633,6 +653,7 @@ namespace FrenchiePet
             if (disposing)
             {
                 ApplyGlobalHotkeySetting(false);
+                UnregisterLaserEscHotkey();
                 _needs.SaveToSettings(_settings);
                 _settings.Save();
                 SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
@@ -704,6 +725,13 @@ namespace FrenchiePet
                     _tugRope.Close();
                     _tugRope.Dispose();
                     _tugRope = null;
+                }
+
+                if (_pomodoroBadge != null && !_pomodoroBadge.IsDisposed)
+                {
+                    _pomodoroBadge.Close();
+                    _pomodoroBadge.Dispose();
+                    _pomodoroBadge = null;
                 }
 
                 if (_umbrella != null && !_umbrella.IsDisposed)
