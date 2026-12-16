@@ -124,6 +124,10 @@ enum Strings {
         useEnglish ? "Thought Bubbles (Wants)" : "Хмарки думок (чого хоче)"
     }
 
+    static var optStartup: String {
+        useEnglish ? "Start with macOS" : "Запускати разом із macOS"
+    }
+
     static var optLanguage: String {
         useEnglish ? "Мова: Українська" : "Language: English"
     }

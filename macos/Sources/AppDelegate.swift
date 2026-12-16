@@ -253,6 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         addToggleItem(to: settingsMenu, title: weatherTitle, checked: engine.settings.autoWeather, action: #selector(toggleAutoWeather))
         addToggleItem(to: settingsMenu, title: Strings.optThoughtBubbles, checked: engine.settings.thoughtBubbles, action: #selector(toggleThoughts))
+        addToggleItem(to: settingsMenu, title: Strings.optStartup, checked: isStartupEnabled, action: #selector(toggleStartup))
         settingsMenu.addItem(.separator())
         addActionItem(to: settingsMenu, title: Strings.optLanguage, action: #selector(toggleLanguage))
         settingsItem.submenu = settingsMenu
@@ -328,6 +329,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     @objc private func toggleThoughts() { engine.settings.thoughtBubbles.toggle(); engine.settings.save() }
+
+    private var launchAgentURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/LaunchAgents/com.minifilip.pet.plist")
+    }
+
+    private var isStartupEnabled: Bool {
+        FileManager.default.fileExists(atPath: launchAgentURL.path)
+    }
+
+    @objc private func toggleStartup() {
+        if isStartupEnabled {
+            try? FileManager.default.removeItem(at: launchAgentURL)
+        } else {
+            let dir = launchAgentURL.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let plist: [String: Any] = [
+                "Label": "com.minifilip.pet",
+                "ProgramArguments": ["/usr/bin/open", "-a", Bundle.main.bundlePath],
+                "RunAtLoad": true
+            ]
+            if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {
+                try? data.write(to: launchAgentURL)
+            }
+        }
+    }
+
     @objc private func toggleLanguage() { Strings.useEnglish.toggle() }
 
     @objc private func showHelp() {
