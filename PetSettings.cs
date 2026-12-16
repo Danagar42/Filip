@@ -107,9 +107,14 @@ namespace FrenchiePet
             set { DisableAutoUpdate = !value; }
         }
         [DataMember] public bool HasWeatherCoords = false;
+        [DataMember] public bool ManualWeatherCity = false;
         [DataMember] public double WeatherLat = 0.0;
         [DataMember] public double WeatherLon = 0.0;
         [DataMember] public string WeatherCity = "";
+        [DataMember] public bool ReducedMotion = false;
+        [DataMember] public bool EnableGlobalHotkey = true;
+        [DataMember] public int PomodoroWorkMinutes = 25;
+        [DataMember] public int PomodoroBreakMinutes = 5;
         [DataMember] public int SavedBedX = int.MinValue;
         [DataMember] public int SavedBowlX = int.MinValue;
         [DataMember] public int SavedWaterBowlX = int.MinValue;
@@ -146,9 +151,14 @@ namespace FrenchiePet
             BreakReminders = true;
             ShowThoughtBubbles = true;
             HasWeatherCoords = false;
+            ManualWeatherCity = false;
             WeatherLat = 0.0;
             WeatherLon = 0.0;
             WeatherCity = "";
+            ReducedMotion = false;
+            EnableGlobalHotkey = true;
+            PomodoroWorkMinutes = 25;
+            PomodoroBreakMinutes = 5;
             SavedBedX = int.MinValue;
             SavedBowlX = int.MinValue;
             SavedWaterBowlX = int.MinValue;
@@ -204,8 +214,9 @@ namespace FrenchiePet
                         }
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
+                    AppLogger.Warn("Settings", "Failed to load settings.json, falling back to defaults/registry: " + ex.Message);
                 }
             }
 
@@ -250,8 +261,9 @@ namespace FrenchiePet
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                AppLogger.Error("Settings", "Failed to save settings.json", ex);
             }
         }
 
@@ -267,6 +279,10 @@ namespace FrenchiePet
             if (FirstMetUtc == null) FirstMetUtc = "";
             if (LastSeenUtc == null) LastSeenUtc = "";
             if (WeatherCity == null) WeatherCity = "";
+            if (PomodoroWorkMinutes < 5) PomodoroWorkMinutes = 5;
+            if (PomodoroWorkMinutes > 120) PomodoroWorkMinutes = 120;
+            if (PomodoroBreakMinutes < 1) PomodoroBreakMinutes = 1;
+            if (PomodoroBreakMinutes > 60) PomodoroBreakMinutes = 60;
             if (double.IsNaN(WeatherLat) || double.IsInfinity(WeatherLat) || WeatherLat < -90.0 || WeatherLat > 90.0
                 || double.IsNaN(WeatherLon) || double.IsInfinity(WeatherLon) || WeatherLon < -180.0 || WeatherLon > 180.0)
             {
@@ -343,8 +359,9 @@ namespace FrenchiePet
                     if (bowlX != null) SavedBowlX = Convert.ToInt32(bowlX);
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                AppLogger.Warn("Settings", "Failed to read legacy registry settings: " + ex.Message);
             }
         }
 
@@ -363,8 +380,9 @@ namespace FrenchiePet
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                AppLogger.Warn("Settings", "Failed to check startup registry key: " + ex.Message);
             }
             return false;
         }
@@ -387,8 +405,9 @@ namespace FrenchiePet
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                AppLogger.Warn("Settings", "Failed to update startup registry key: " + ex.Message);
             }
         }
     }

@@ -17,6 +17,16 @@ namespace FrenchiePet
         [STAThread]
         private static void Main(string[] args)
         {
+            if (args != null && args.Length >= 3 && string.Equals(args[0], "--apply-update", StringComparison.OrdinalIgnoreCase))
+            {
+                int parentPid;
+                if (int.TryParse(args[1], out parentPid) && !string.IsNullOrEmpty(args[2]))
+                {
+                    AutoUpdater.ApplyUpdateAndRestart(parentPid, args[2]);
+                }
+                return;
+            }
+
             bool isRestartAfterUpdate = false;
             if (args != null)
             {
@@ -33,6 +43,13 @@ namespace FrenchiePet
                     }
                 }
             }
+
+            if (isRestartAfterUpdate)
+            {
+                AutoUpdater.CleanupTempUpdater();
+            }
+
+            AppLogger.Info("Startup", "Starting Mini Filip v" + AutoUpdater.GetDisplayVersion(AutoUpdater.GetCurrentVersion()));
 
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e)
@@ -127,6 +144,7 @@ namespace FrenchiePet
                     Environment.NewLine,
                     new string('-', 60));
                 File.AppendAllText(logPath, entry);
+                AppLogger.Error(source, "Unhandled exception", ex);
             }
             catch
             {

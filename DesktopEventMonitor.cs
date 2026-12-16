@@ -60,9 +60,10 @@ namespace FrenchiePet
                     _desktopWatcher.EnableRaisingEvents = true;
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 _desktopWatcher = null;
+                AppLogger.Warn("DesktopMonitor", "Failed to initialize desktop FileSystemWatcher: " + ex.Message);
             }
         }
 

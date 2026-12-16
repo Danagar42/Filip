@@ -31,7 +31,12 @@ namespace FrenchiePet
         public const int DBT_DEVICEARRIVAL = 0x8000;
         public const int WM_DROPFILES = 0x0233;
         public const int WM_DPICHANGED = 0x02E0;
+        public const int WM_HOTKEY = 0x0312;
         public const int MA_NOACTIVATE = 3;
+
+        public const uint MOD_ALT = 0x0001;
+        public const uint MOD_CONTROL = 0x0002;
+        public const uint MOD_NOREPEAT = 0x4000;
 
         public const byte AC_SRC_OVER = 0x00;
         public const byte AC_SRC_ALPHA = 0x01;
@@ -189,6 +194,12 @@ namespace FrenchiePet
 
         [DllImport("shell32.dll")]
         public static extern void DragFinish(IntPtr hDrop);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
         [StructLayout(LayoutKind.Sequential, Pack = 8)]
         private struct SHQUERYRBINFO64

@@ -412,8 +412,16 @@ namespace FrenchiePet
             DateTime now = DateTime.UtcNow;
             double dtMs = (now - _lastTickTime).TotalMilliseconds;
             _lastTickTime = now;
-            if (dtMs <= 0 || dtMs > 200) dtMs = 30.0;
+            double maxDt = Math.Max(200.0, _tickTimer.Interval + 100.0);
+            if (dtMs <= 0 || dtMs > maxDt) dtMs = _tickTimer.Interval;
             float dt = (float)(dtMs / 1000.0);
+
+            UpdatePomodoro(dtMs);
+
+            if (_temporarilyHidden && _hiddenUntilUtc != DateTime.MinValue && now >= _hiddenUntilUtc)
+            {
+                SetTemporarilyHidden(false, DateTime.MinValue);
+            }
 
             if (_pauseInFullscreen)
             {
@@ -429,7 +437,21 @@ namespace FrenchiePet
                 }
             }
 
-            if (_pausedForFullscreen)
+            int desiredInterval = 30;
+            if (_pausedForFullscreen || _temporarilyHidden)
+            {
+                desiredInterval = 250;
+            }
+            else if (_state == PetState.Sleep && _particles.Count == 0 && _toys.Count == 0 && _balloons.Count == 0 && _butterflies.Count == 0)
+            {
+                desiredInterval = 100;
+            }
+            if (_tickTimer.Interval != desiredInterval)
+            {
+                _tickTimer.Interval = desiredInterval;
+            }
+
+            if (_pausedForFullscreen || _temporarilyHidden)
             {
                 return;
             }
@@ -690,11 +712,56 @@ namespace FrenchiePet
                     SpawnZzz();
                 }
             }
+
+            UpdateTimeAndWeekdayReactions();
+        }
+
+        private void UpdateTimeAndWeekdayReactions()
+        {
+            if (_reducedMotion || _forcedSleep || _sleepingFromAfk || _sleepingFromNight || _state == PetState.Sleep || _state == PetState.Dragging || _state == PetState.Falling)
+            {
+                return;
+            }
+
+            DateTime localNow = DateTime.Now;
+            DateTime today = localNow.Date;
+            int hour = localNow.Hour;
+            int minute = localNow.Minute;
+
+            if (hour == 13 && minute <= 15 && _lastLunchReactionDate != today)
+            {
+                _lastLunchReactionDate = today;
+                SpawnThoughtBubble(PetDesire.Food);
+                SpawnEmotion(ParticleKind.Exclamation);
+                if (_state == PetState.Idle || _state == PetState.Sit)
+                {
+                    _velY = -220f * PhysicsScale;
+                    EnterState(PetState.Jump);
+                }
+            }
+            else if (localNow.DayOfWeek == DayOfWeek.Monday && (hour > 8 || (hour == 8 && minute >= 0)) && (hour < 10 || (hour == 10 && minute <= 30)) && _lastMondaySleepyDate != today)
+            {
+                _lastMondaySleepyDate = today;
+                if (_state == PetState.Idle || _state == PetState.Sit)
+                {
+                    EnterState(PetState.Stretch);
+                    SpawnZzz();
+                }
+            }
+            else if (localNow.DayOfWeek == DayOfWeek.Friday && hour >= 17 && hour <= 20 && _lastFridayJoyDate != today)
+            {
+                _lastFridayJoyDate = today;
+                if (_state == PetState.Idle || _state == PetState.Sit || _state == PetState.Walk)
+                {
+                    EnterState(PetState.Play);
+                    SpawnHearts(3);
+                }
+            }
         }
 
         private bool TryTriggerAutonomousDirector(double dtMs, Rectangle wa)
         {
-            if (!_autonomousLife || _forcedSleep || _sleepingFromAfk || _sleepingFromNight || _chaseCursor || _perchedWindow != IntPtr.Zero)
+            if (!_autonomousLife || _reducedMotion || _forcedSleep || _sleepingFromAfk || _sleepingFromNight || _chaseCursor || _perchedWindow != IntPtr.Zero)
             {
                 return false;
             }
@@ -1456,8 +1523,14 @@ namespace FrenchiePet
 
             if (_trayIcon != null)
             {
-                string trayText = Strings.FormatTrayMood(moodWord);
-                if (trayText.Length <= 63 && _trayIcon.Text != trayText)
+                string trayText = _pomodoro.IsActive
+                    ? string.Format("{0} ({1} {2})", Strings.PetName, _pomodoro.Phase == PomodoroPhase.Working ? "Фокус" : "Перерва", _pomodoro.FormatRemaining())
+                    : Strings.FormatTrayMood(moodWord);
+                if (trayText.Length > 63)
+                {
+                    trayText = trayText.Substring(0, 63);
+                }
+                if (_trayIcon.Text != trayText)
                 {
                     _trayIcon.Text = trayText;
                 }
@@ -1474,6 +1547,24 @@ namespace FrenchiePet
 
         private void PickNextState()
         {
+            if (_reducedMotion)
+            {
+                int roll = _rng.Next(100);
+                if (roll < 35)
+                {
+                    EnterSleepOrGoToBed();
+                }
+                else if (roll < 70)
+                {
+                    EnterState(PetState.Sit);
+                }
+                else
+                {
+                    EnterState(PetState.Idle);
+                }
+                return;
+            }
+
             bool night = IsNightHours();
             bool lateNight = IsLateNightHours();
 

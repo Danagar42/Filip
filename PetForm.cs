@@ -62,6 +62,21 @@ namespace FrenchiePet
         private ToolStripMenuItem _size1xItem;
         private ToolStripMenuItem _size15xItem;
         private ToolStripMenuItem _size2xItem;
+        private const int HotkeyToggleHideId = 0x4649;
+        private const uint VkF = 0x46;
+
+        private readonly PomodoroTimer _pomodoro = new PomodoroTimer();
+        private bool _reducedMotion = false;
+        private bool _temporarilyHidden = false;
+        private DateTime _hiddenUntilUtc = DateTime.MinValue;
+        private bool _hotkeyRegistered = false;
+        private DateTime _lastLunchReactionDate = DateTime.MinValue;
+        private DateTime _lastMondaySleepyDate = DateTime.MinValue;
+        private DateTime _lastFridayJoyDate = DateTime.MinValue;
+        private SettingsForm _settingsForm;
+        private FriendshipForm _friendshipForm;
+        private ToolStripMenuItem _pomodoroStopItem;
+        private ToolStripMenuItem _hideShowNowItem;
         private WelcomeForm _welcomeForm;
 
         private PetState _state = PetState.Idle;
@@ -340,6 +355,7 @@ namespace FrenchiePet
             _desktopReactions = _settings.DesktopReactions;
             _breakReminders = _settings.BreakReminders;
             _showThoughtBubbles = _settings.ShowThoughtBubbles;
+            _reducedMotion = _settings.ReducedMotion;
             _autoDigTimerMs = _rng.Next(600000, 960000);
             InitializeStates();
 
@@ -490,6 +506,11 @@ namespace FrenchiePet
                 }
                 return;
             }
+            if (m.Msg == NativeMethods.WM_HOTKEY && m.WParam.ToInt32() == HotkeyToggleHideId)
+            {
+                SetTemporarilyHidden(!_temporarilyHidden, DateTime.MinValue);
+                return;
+            }
             base.WndProc(ref m);
         }
 
@@ -497,6 +518,7 @@ namespace FrenchiePet
         {
             base.OnShown(e);
             NativeMethods.DragAcceptFiles(Handle, true);
+            ApplyGlobalHotkeySetting(_settings.EnableGlobalHotkey);
             if (_settings.ShowBed)
             {
                 ToggleBed(true, false);
@@ -516,6 +538,17 @@ namespace FrenchiePet
             }
             EnsurePetOnTopOfProps();
             RenderCurrentFrame(true);
+            string updateNotes = AutoUpdater.ConsumePendingUpdateNotes();
+            if (!string.IsNullOrEmpty(updateNotes) && _trayIcon != null)
+            {
+                try
+                {
+                    _trayIcon.ShowBalloonTip(5000, Strings.PetName, Strings.FormatUpdatedNotes(updateNotes), ToolTipIcon.Info);
+                }
+                catch
+                {
+                }
+            }
             if (!_settings.WelcomeShown)
             {
                 _settings.WelcomeShown = true;
@@ -599,6 +632,7 @@ namespace FrenchiePet
         {
             if (disposing)
             {
+                ApplyGlobalHotkeySetting(false);
                 _needs.SaveToSettings(_settings);
                 _settings.Save();
                 SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
@@ -699,6 +733,18 @@ namespace FrenchiePet
                     _welcomeForm.Close();
                     _welcomeForm.Dispose();
                     _welcomeForm = null;
+                }
+                if (_settingsForm != null && !_settingsForm.IsDisposed)
+                {
+                    _settingsForm.Close();
+                    _settingsForm.Dispose();
+                    _settingsForm = null;
+                }
+                if (_friendshipForm != null && !_friendshipForm.IsDisposed)
+                {
+                    _friendshipForm.Close();
+                    _friendshipForm.Dispose();
+                    _friendshipForm = null;
                 }
 
                 _lastRenderedHBitmap = IntPtr.Zero;

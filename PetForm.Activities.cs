@@ -574,6 +574,26 @@ namespace FrenchiePet
             MoveHorizontallyAcrossMonitors(_velX * dt, wa);
         }
 
+        internal static int ComputeEatingCrumbCount(float hungerBeforeBite, Random rng, out float spreadMult, out int maxCrumbs)
+        {
+            if (rng == null) rng = new Random();
+            if (hungerBeforeBite >= 80f)
+            {
+                maxCrumbs = 20;
+                spreadMult = 1.70f;
+                return rng.Next(4, 7);
+            }
+            if (hungerBeforeBite >= 55f)
+            {
+                maxCrumbs = 15;
+                spreadMult = 1.35f;
+                return rng.Next(2, 5);
+            }
+            maxCrumbs = 10;
+            spreadMult = 1.0f;
+            return rng.Next(1, 3);
+        }
+
         internal void UpdateEating(float dt, double dtMs, Rectangle wa, float groundY)
         {
             if (_foodBowl == null || _foodBowl.IsDisposed || _foodBowl.FoodLevel <= 0)
@@ -621,14 +641,17 @@ namespace FrenchiePet
                     _eatBiteTimerMs = 680.0;
                     if (_foodBowl.TakeBite())
                     {
+                        float hungerBeforeBite = _needs.Hunger;
                         _needs.OnFedBite();
-                        int crumbCount = _rng.Next(1, 3);
+                        float spreadMult;
+                        int maxCrumbs;
+                        int crumbCount = ComputeEatingCrumbCount(hungerBeforeBite, _rng, out spreadMult, out maxCrumbs);
                         for (int i = 0; i < crumbCount; i++)
                         {
-                            if (_crumbs.Count >= 10) break;
+                            if (_crumbs.Count >= maxCrumbs) break;
                             float dir = (bowlCenterX < wa.Left + 120f * pScale) ? 1f : ((bowlCenterX > wa.Right - 120f * pScale) ? -1f : ((_rng.Next(2) == 0) ? -1f : 1f));
-                            float vx = dir * _rng.Next(75, 195) * pScale;
-                            float vy = -_rng.Next(180, 290) * pScale;
+                            float vx = dir * _rng.Next(75, 195) * pScale * spreadMult;
+                            float vy = Math.Max(-420f * pScale, -_rng.Next(180, 290) * pScale * spreadMult);
                             CrumbProp crumb = new CrumbProp(bowlCenterX, _foodBowl.PosY + 4f, vx, vy, pScale);
                             if (!_pausedForFullscreen) crumb.Show();
                             _crumbs.Add(crumb);

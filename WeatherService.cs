@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -21,7 +22,59 @@ namespace FrenchiePet
         public DateTime FetchedUtc;
     }
 
+    internal sealed class GeoCityResult
+    {
+        public string Name;
+        public string Country;
+        public string Admin1;
+        public double Latitude;
+        public double Longitude;
+
+        public string DisplayName
+        {
+            get
+            {
+                string result = Name ?? "";
+                if (!string.IsNullOrEmpty(Admin1) && !string.Equals(Admin1, Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    result += ", " + Admin1;
+                }
+                if (!string.IsNullOrEmpty(Country))
+                {
+                    result += ", " + Country;
+                }
+                return result;
+            }
+        }
+    }
+
 #pragma warning disable 0649
+    [DataContract]
+    internal sealed class OpenMeteoGeocodingResponse
+    {
+        [DataMember(Name = "results")]
+        public OpenMeteoGeocodingItem[] Results;
+    }
+
+    [DataContract]
+    internal sealed class OpenMeteoGeocodingItem
+    {
+        [DataMember(Name = "name")]
+        public string Name;
+
+        [DataMember(Name = "country")]
+        public string Country;
+
+        [DataMember(Name = "admin1")]
+        public string Admin1;
+
+        [DataMember(Name = "latitude")]
+        public double Latitude;
+
+        [DataMember(Name = "longitude")]
+        public double Longitude;
+    }
+
     [DataContract]
     internal sealed class OpenMeteoResponse
     {
@@ -69,6 +122,19 @@ namespace FrenchiePet
 
         [DataMember(Name = "lon")]
         public double Lon;
+    }
+
+    [DataContract]
+    internal sealed class IpApiCoResponse
+    {
+        [DataMember(Name = "city")]
+        public string City;
+
+        [DataMember(Name = "latitude")]
+        public double Latitude;
+
+        [DataMember(Name = "longitude")]
+        public double Longitude;
     }
 #pragma warning restore 0649
 
@@ -193,8 +259,9 @@ namespace FrenchiePet
                     return snap;
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                AppLogger.Warn("Weather", "Failed to parse Open-Meteo JSON: " + ex.Message);
                 return null;
             }
         }
@@ -246,7 +313,121 @@ namespace FrenchiePet
             {
             }
 
+            try
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(json);
+                using (MemoryStream ms = new MemoryStream(bytes))
+                {
+                    DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(IpApiCoResponse));
+                    IpApiCoResponse ipApiCo = ser.ReadObject(ms) as IpApiCoResponse;
+                    if (ipApiCo != null && IsValidCoords(ipApiCo.Latitude, ipApiCo.Longitude))
+                    {
+                        lat = ipApiCo.Latitude;
+                        lon = ipApiCo.Longitude;
+                        city = ipApiCo.City ?? "";
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+            }
+
             return false;
+        }
+
+        public static List<GeoCityResult> ParseGeocodingJson(string json)
+        {
+            List<GeoCityResult> results = new List<GeoCityResult>();
+            if (string.IsNullOrEmpty(json)) return results;
+
+            try
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(json);
+                using (MemoryStream ms = new MemoryStream(bytes))
+                {
+                    DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(OpenMeteoGeocodingResponse));
+                    OpenMeteoGeocodingResponse parsed = ser.ReadObject(ms) as OpenMeteoGeocodingResponse;
+                    if (parsed != null && parsed.Results != null)
+                    {
+                        for (int i = 0; i < parsed.Results.Length; i++)
+                        {
+                            OpenMeteoGeocodingItem item = parsed.Results[i];
+                            if (item == null || string.IsNullOrEmpty(item.Name) || !IsValidCoords(item.Latitude, item.Longitude))
+                            {
+                                continue;
+                            }
+                            GeoCityResult city = new GeoCityResult();
+                            city.Name = item.Name;
+                            city.Country = item.Country ?? "";
+                            city.Admin1 = item.Admin1 ?? "";
+                            city.Latitude = item.Latitude;
+                            city.Longitude = item.Longitude;
+                            results.Add(city);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("Weather", "Failed to parse geocoding JSON: " + ex.Message);
+            }
+
+            return results;
+        }
+
+        public static void SearchCityAsync(string query, Action<List<GeoCityResult>> onComplete)
+        {
+            if (string.IsNullOrEmpty(query) || string.IsNullOrEmpty(query.Trim()))
+            {
+                if (onComplete != null) onComplete(new List<GeoCityResult>());
+                return;
+            }
+
+            string trimmed = query.Trim();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                List<GeoCityResult> list = new List<GeoCityResult>();
+                try
+                {
+                    try
+                    {
+                        ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                    }
+                    catch
+                    {
+                    }
+
+                    string url = "https://geocoding-api.open-meteo.com/v1/search?name="
+                        + Uri.EscapeDataString(trimmed)
+                        + "&count=5&language=uk&format=json";
+                    string json = HttpGetString(url);
+                    list = ParseGeocodingJson(json);
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Warn("Weather", "City search failed: " + ex.Message);
+                }
+
+                if (onComplete != null)
+                {
+                    onComplete(list);
+                }
+            });
+        }
+
+        public void ResetCache()
+        {
+            lock (_lock)
+            {
+                _latestSnapshot = null;
+                _lastFetchFailed = false;
+                _lastFetchAttemptUtc = DateTime.MinValue;
+                HasResolvedCoords = false;
+                ResolvedLat = 0.0;
+                ResolvedLon = 0.0;
+                ResolvedCity = "";
+            }
         }
 
         private static bool IsValidCoords(double lat, double lon)
@@ -288,7 +469,7 @@ namespace FrenchiePet
                         string geoJson = HttpGetString("https://ipwho.is/");
                         if (!TryParseGeoJson(geoJson, out lat, out lon, out city))
                         {
-                            geoJson = HttpGetString("http://ip-api.com/json/?fields=status,city,lat,lon");
+                            geoJson = HttpGetString("https://ipapi.co/json/");
                             haveCoords = TryParseGeoJson(geoJson, out lat, out lon, out city);
                         }
                         else
@@ -328,8 +509,9 @@ namespace FrenchiePet
                         succeeded = true;
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
+                    AppLogger.Warn("Weather", "Weather refresh failed: " + ex.Message);
                 }
                 finally
                 {
@@ -361,8 +543,9 @@ namespace FrenchiePet
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                AppLogger.Warn("Weather", "HTTP GET failed for " + url + ": " + ex.Message);
                 return null;
             }
         }

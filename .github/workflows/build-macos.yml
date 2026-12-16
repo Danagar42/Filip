@@ -6,6 +6,13 @@ on:
     branches:
       - main
       - master
+    paths-ignore:
+      - '**.md'
+      - 'Оригінальні фото/**'
+
+concurrency:
+  group: release-latest
+  cancel-in-progress: false
 
 permissions:
   contents: write

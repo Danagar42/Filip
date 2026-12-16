@@ -214,5 +214,36 @@ namespace FrenchiePet
                 ? string.Format("{0} (day {1}): {2} • {3} • {4}", PetName, days, hungerTag, energyTag, socialTag)
                 : string.Format("{0} (разом {1} дн.): {2} • {3} • {4}", PetName, days, hungerTag, energyTag, socialTag);
         }
+
+        public static string MenuFriendship { get { return "Наша дружба..."; } }
+        public static string MenuPomodoro { get { return "Фокус-режим (Помодоро)"; } }
+        public static string MenuPomodoro25 { get { return "25 хв робота / 5 хв перерва"; } }
+        public static string MenuPomodoro50 { get { return "50 хв робота / 10 хв перерва"; } }
+        public static string MenuPomodoroStop { get { return "Зупинити фокус"; } }
+        public static string MenuHidePet { get { return "Сховати Філіпа"; } }
+        public static string MenuHide30Min { get { return "На 30 хв"; } }
+        public static string MenuHide1Hour { get { return "На 1 год"; } }
+        public static string MenuShowNow { get { return "Показати зараз"; } }
+        public static string MenuOpenSettings { get { return "Параметри..."; } }
+
+        public static string FormatPomodoroStarted(int workMinutes)
+        {
+            return string.Format("Фокус-режим: {0} хв. Міні Філіп поспить, щоб не заважати.", workMinutes);
+        }
+
+        public static string FormatPomodoroWorkDone(int breakMinutes)
+        {
+            return string.Format("Фокус-сесія завершена! Час перерви ({0} хв).", breakMinutes);
+        }
+
+        public static string PomodoroBreakDone
+        {
+            get { return "Перерва закінчилась! Готовий до нової фокус-сесії."; }
+        }
+
+        public static string FormatUpdatedNotes(string notes)
+        {
+            return "Оновлено: " + notes;
+        }
     }
 }

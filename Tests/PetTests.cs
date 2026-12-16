@@ -31,6 +31,13 @@ namespace FrenchiePet.Tests
             TestTugOfWarAndWindowHideSeek();
             TestNightFireflies();
             TestAutoUpdaterHelpers();
+            TestAppLoggerWriteAndRotation();
+            TestAutoUpdaterVersioning();
+            TestWeatherGeocodingAndIpApiCo();
+            TestPomodoroTimerCycle();
+            TestPetNeedsPickNextStateInvariants();
+            TestPetSettingsV11RoundTripAndClamping();
+            TestHungryEatingScattersMoreCrumbs();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -669,6 +676,171 @@ namespace FrenchiePet.Tests
             ReleaseVersionManifest manifest = AutoUpdater.ParseManifest(json);
             Assert(manifest != null && manifest.Sha256 == validHash && manifest.Commit == "9d0fea8", "ParseManifest parses sha256 and commit");
             Assert(AutoUpdater.ParseManifest("not-json") == null, "ParseManifest returns null for invalid json");
+        }
+
+        private static void TestAppLoggerWriteAndRotation()
+        {
+            string prevDir = AppLogger.LogDirectoryOverride;
+            string tempDir = Path.Combine(Path.GetTempPath(), "FrenchiePetLogTest_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                AppLogger.LogDirectoryOverride = tempDir;
+                AppLogger.Info("Test", "Hello log");
+                string logPath = AppLogger.GetLogFilePath();
+                Assert(File.Exists(logPath), "AppLogger creates app.log");
+                string content = File.ReadAllText(logPath);
+                Assert(content.Contains("[INFO]") && content.Contains("[Test]") && content.Contains("Hello log"), "AppLogger writes formatted line");
+
+                File.WriteAllText(logPath, new string('x', 260 * 1024));
+                AppLogger.Warn("Test", "Rotated line");
+                string backupPath = Path.Combine(tempDir, "app.log.1");
+                Assert(File.Exists(backupPath), "AppLogger rotates app.log to app.log.1 when > 256KB");
+                Assert(File.ReadAllText(logPath).Contains("Rotated line"), "AppLogger writes new entry after rotation");
+            }
+            finally
+            {
+                AppLogger.LogDirectoryOverride = prevDir;
+                try
+                {
+                    if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        private static void TestAutoUpdaterVersioning()
+        {
+            string validHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+            string otherHash = "1111111111111111111111111111111111111111111111111111111111111111";
+
+            Version parsed;
+            Assert(AutoUpdater.TryParseVersion("v1.2.3", out parsed) && parsed.Major == 1 && parsed.Minor == 2 && parsed.Build == 3, "TryParseVersion strips v prefix");
+            Assert(!AutoUpdater.TryParseVersion("invalid", out parsed), "TryParseVersion rejects invalid version");
+
+            Version local = new Version(1, 1, 0, 0);
+            ReleaseVersionManifest newer = new ReleaseVersionManifest { Version = "1.2.0.0", Sha256 = validHash, Notes = "New stuff" };
+            ReleaseVersionManifest same = new ReleaseVersionManifest { Version = "1.1.0.0", Sha256 = otherHash };
+            ReleaseVersionManifest older = new ReleaseVersionManifest { Version = "1.0.0.0", Sha256 = otherHash };
+            ReleaseVersionManifest noVerDiffHash = new ReleaseVersionManifest { Version = "", Sha256 = otherHash };
+            ReleaseVersionManifest noVerSameHash = new ReleaseVersionManifest { Version = "", Sha256 = validHash };
+
+            Assert(AutoUpdater.IsUpdateAvailable(local, newer, validHash), "IsUpdateAvailable returns true for newer version");
+            Assert(!AutoUpdater.IsUpdateAvailable(local, same, validHash), "IsUpdateAvailable returns false for equal version even if hash differs");
+            Assert(!AutoUpdater.IsUpdateAvailable(local, older, validHash), "IsUpdateAvailable returns false for older version");
+            Assert(AutoUpdater.IsUpdateAvailable(local, noVerDiffHash, validHash), "IsUpdateAvailable falls back to hash when version missing (diff)");
+            Assert(!AutoUpdater.IsUpdateAvailable(local, noVerSameHash, validHash), "IsUpdateAvailable falls back to hash when version missing (same)");
+
+            string json = "{\"version\":\"1.2.0.0\",\"sha256\":\"" + validHash + "\",\"commit\":\"abc1234\",\"notes\":\"Bug fixes\"}";
+            ReleaseVersionManifest parsedManifest = AutoUpdater.ParseManifest(json);
+            Assert(parsedManifest != null && parsedManifest.Version == "1.2.0.0" && parsedManifest.Notes == "Bug fixes", "ParseManifest parses version and notes");
+        }
+
+        private static void TestWeatherGeocodingAndIpApiCo()
+        {
+            double lat, lon;
+            string city;
+            string ipApiCoJson = "{\"city\":\"Kyiv\",\"latitude\":50.4501,\"longitude\":30.5234}";
+            Assert(WeatherService.TryParseGeoJson(ipApiCoJson, out lat, out lon, out city) && city == "Kyiv" && Math.Abs(lat - 50.4501) < 0.001, "TryParseGeoJson parses ipapi.co HTTPS JSON");
+
+            string geoJson = "{\"results\":[{\"name\":\"Київ\",\"country\":\"Україна\",\"admin1\":\"Київ\",\"latitude\":50.4547,\"longitude\":30.5238},{\"name\":\"Львів\",\"country\":\"Україна\",\"admin1\":\"Львівська область\",\"latitude\":49.8397,\"longitude\":24.0297}]}";
+            System.Collections.Generic.List<GeoCityResult> cities = WeatherService.ParseGeocodingJson(geoJson);
+            Assert(cities.Count == 2 && cities[0].Name == "Київ" && cities[1].Name == "Львів", "ParseGeocodingJson parses Open-Meteo city results");
+            Assert(cities[1].DisplayName == "Львів, Львівська область, Україна", "GeoCityResult.DisplayName formats city, admin1, country");
+            Assert(WeatherService.ParseGeocodingJson("{}").Count == 0, "ParseGeocodingJson handles empty results");
+        }
+
+        private static void TestPomodoroTimerCycle()
+        {
+            PomodoroTimer timer = new PomodoroTimer();
+            Assert(!timer.IsActive && timer.Phase == PomodoroPhase.Inactive, "PomodoroTimer starts inactive");
+            timer.Start(25, 5);
+            Assert(timer.IsActive && timer.Phase == PomodoroPhase.Working, "PomodoroTimer enters Working phase");
+            Assert(timer.FormatRemaining() == "25:00", "PomodoroTimer formats 25:00");
+
+            Assert(timer.Update(60 * 1000.0) == PomodoroEvent.None, "PomodoroTimer stays Working after 1 min");
+            Assert(timer.FormatRemaining() == "24:00", "PomodoroTimer formats 24:00");
+
+            Assert(timer.Update(24 * 60 * 1000.0) == PomodoroEvent.WorkFinished, "PomodoroTimer fires WorkFinished");
+            Assert(timer.Phase == PomodoroPhase.Break && timer.FormatRemaining() == "05:00", "PomodoroTimer enters 5-min Break");
+
+            Assert(timer.Update(5 * 60 * 1000.0) == PomodoroEvent.BreakFinished, "PomodoroTimer fires BreakFinished");
+            Assert(!timer.IsActive && timer.Phase == PomodoroPhase.Inactive, "PomodoroTimer becomes Inactive after Break");
+
+            timer.Start(25, 5);
+            timer.Stop();
+            Assert(!timer.IsActive && timer.FormatRemaining() == "00:00", "PomodoroTimer Stop resets state");
+        }
+
+        private static void TestPetNeedsPickNextStateInvariants()
+        {
+            DayPeriod[] periods = new DayPeriod[] { DayPeriod.Night, DayPeriod.Morning, DayPeriod.Day, DayPeriod.Evening };
+            float[] levels = new float[] { 0f, 50f, 100f };
+            Random rng = new Random(777);
+
+            for (int p = 0; p < periods.Length; p++)
+            {
+                for (int e = 0; e < levels.Length; e++)
+                {
+                    PetNeeds needs = new PetNeeds { Energy = levels[e], Hunger = levels[2 - e], Loneliness = levels[e] };
+                    for (int i = 0; i < 20; i++)
+                    {
+                        PetState chosen = needs.PickNextState(PetState.Idle, periods[p], rng);
+                        Assert(Enum.IsDefined(typeof(PetState), chosen), "PickNextState returns valid PetState");
+                    }
+                }
+            }
+        }
+
+        private static void TestPetSettingsV11RoundTripAndClamping()
+        {
+            string tempFile = Path.Combine(Path.GetTempPath(), "FrenchiePetSettingsTest_" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                PetSettings s = new PetSettings();
+                s.ManualWeatherCity = true;
+                s.WeatherCity = "Львів";
+                s.ReducedMotion = true;
+                s.EnableGlobalHotkey = false;
+                s.PomodoroWorkMinutes = 50;
+                s.PomodoroBreakMinutes = 10;
+                s.SaveToFile(tempFile);
+
+                PetSettings loaded = PetSettings.LoadFromFile(tempFile, false);
+                Assert(loaded.ManualWeatherCity, "ManualWeatherCity round-trips");
+                Assert(loaded.WeatherCity == "Львів", "WeatherCity round-trips");
+                Assert(loaded.ReducedMotion, "ReducedMotion round-trips");
+                Assert(!loaded.EnableGlobalHotkey, "EnableGlobalHotkey round-trips");
+                Assert(loaded.PomodoroWorkMinutes == 50, "PomodoroWorkMinutes round-trips");
+                Assert(loaded.PomodoroBreakMinutes == 10, "PomodoroBreakMinutes round-trips");
+
+                loaded.PomodoroWorkMinutes = 999;
+                loaded.PomodoroBreakMinutes = 0;
+                loaded.SaveToFile(tempFile);
+                PetSettings clamped = PetSettings.LoadFromFile(tempFile, false);
+                Assert(clamped.PomodoroWorkMinutes == 120, "PomodoroWorkMinutes clamps to 120");
+                Assert(clamped.PomodoroBreakMinutes == 1, "PomodoroBreakMinutes clamps to 1");
+            }
+            finally
+            {
+                try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
+            }
+        }
+
+        private static void TestHungryEatingScattersMoreCrumbs()
+        {
+            Random rng = new Random(123);
+            float spreadNormal, spreadHungry, spreadVeryHungry;
+            int maxNormal, maxHungry, maxVeryHungry;
+
+            int countNormal = PetForm.ComputeEatingCrumbCount(20f, rng, out spreadNormal, out maxNormal);
+            int countHungry = PetForm.ComputeEatingCrumbCount(65f, rng, out spreadHungry, out maxHungry);
+            int countVeryHungry = PetForm.ComputeEatingCrumbCount(90f, rng, out spreadVeryHungry, out maxVeryHungry);
+
+            Assert(countNormal >= 1 && countNormal <= 2 && maxNormal == 10 && Math.Abs(spreadNormal - 1.0f) < 0.01f, "Normal hunger crumb scatter");
+            Assert(countHungry >= 2 && countHungry <= 4 && maxHungry == 15 && spreadHungry > 1.2f, "Hungry crumb scatter is larger");
+            Assert(countVeryHungry >= 4 && countVeryHungry <= 6 && maxVeryHungry == 20 && spreadVeryHungry > spreadHungry, "Very hungry crumb scatter is largest");
         }
     }
 }

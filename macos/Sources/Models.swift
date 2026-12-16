@@ -53,6 +53,8 @@ enum PetState: String, CaseIterable {
     case cleaningCrumbs = "CleaningCrumbsBite"
     case tugOfWar = "TugOfWar"
     case carryingTreasure = "CarryingTreasure"
+    case greeting = "Greeting"
+    case waitingForFood = "WaitingForFood"
 }
 
 // MARK: - Pet Needs & Bond

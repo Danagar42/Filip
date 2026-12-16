@@ -1,3 +1,7 @@
 macos/dist/
 macos/.build_tmp/
 .DS_Store
+*.exe
+*.update
+bin/
+obj/

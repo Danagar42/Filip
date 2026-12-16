@@ -52,6 +52,8 @@ final class PetEngine {
     private var sweatAccum: Double = 0
     private var weatherParticleAccum: Double = 0
     private var crumbBiteTimer: Double = 0
+    private var greetingArrived: Bool = false
+    private var greetingTargetX: CGFloat = 400
 
     var displaySize: CGSize {
         CGSize(
@@ -64,8 +66,16 @@ final class PetEngine {
         self.atlas = atlas
         self.settings.load()
         self.needs.load()
-        self.position = CGPoint(x: initialScreen.midX, y: initialScreen.minY)
-        enterState(.idle, duration: 2.2)
+        let hour = Calendar.current.component(.hour, from: Date())
+        if hour >= 6 && hour < 23 {
+            self.position = CGPoint(x: initialScreen.minX + 40, y: initialScreen.minY)
+            self.greetingTargetX = initialScreen.midX
+            self.greetingArrived = false
+            enterState(.greeting, duration: 8.0)
+        } else {
+            self.position = CGPoint(x: initialScreen.midX, y: initialScreen.minY)
+            enterState(.idle, duration: 2.2)
+        }
     }
 
     func bedPosition(in screen: CGRect) -> CGPoint {
@@ -210,14 +220,35 @@ final class PetEngine {
                 currentClipKey = "EatingBite"
                 facingRight = targetX >= position.x
                 if stateTimer <= 0 {
+                    let hungerBefore = needs.hunger
                     needs.onFed()
                     spawnBurst(kind: .heart, count: 3, at: CGPoint(x: position.x, y: position.y + displaySize.height * 0.7))
                     let bowlX = foodBowlPosition(in: screen).x
-                    crumbs = [
-                        CrumbProp(position: CGPoint(x: bowlX - 28, y: floorY + 3)),
-                        CrumbProp(position: CGPoint(x: bowlX + 26, y: floorY + 3)),
-                        CrumbProp(position: CGPoint(x: bowlX - 10, y: floorY + 2))
-                    ]
+                    if hungerBefore < 25 {
+                        crumbs = [
+                            CrumbProp(position: CGPoint(x: bowlX - 52, y: floorY + 3)),
+                            CrumbProp(position: CGPoint(x: bowlX - 34, y: floorY + 2)),
+                            CrumbProp(position: CGPoint(x: bowlX - 16, y: floorY + 4)),
+                            CrumbProp(position: CGPoint(x: bowlX + 4, y: floorY + 2)),
+                            CrumbProp(position: CGPoint(x: bowlX + 24, y: floorY + 3)),
+                            CrumbProp(position: CGPoint(x: bowlX + 42, y: floorY + 2)),
+                            CrumbProp(position: CGPoint(x: bowlX + 56, y: floorY + 4))
+                        ]
+                    } else if hungerBefore < 50 {
+                        crumbs = [
+                            CrumbProp(position: CGPoint(x: bowlX - 38, y: floorY + 3)),
+                            CrumbProp(position: CGPoint(x: bowlX - 18, y: floorY + 2)),
+                            CrumbProp(position: CGPoint(x: bowlX + 2, y: floorY + 3)),
+                            CrumbProp(position: CGPoint(x: bowlX + 22, y: floorY + 2)),
+                            CrumbProp(position: CGPoint(x: bowlX + 40, y: floorY + 3))
+                        ]
+                    } else {
+                        crumbs = [
+                            CrumbProp(position: CGPoint(x: bowlX - 28, y: floorY + 3)),
+                            CrumbProp(position: CGPoint(x: bowlX + 26, y: floorY + 3)),
+                            CrumbProp(position: CGPoint(x: bowlX - 10, y: floorY + 2))
+                        ]
+                    }
                     crumbBiteTimer = 0
                     enterState(.cleaningCrumbs, duration: 8.0)
                 }
@@ -436,6 +467,43 @@ final class PetEngine {
                 enterState(.play, duration: 2.2)
             }
 
+        case .greeting:
+            position.y = floorY
+            if !greetingArrived {
+                currentClipKey = "Walk"
+                let dx = greetingTargetX - position.x
+                if abs(dx) > 12 && stateTimer > 2.5 {
+                    facingRight = dx > 0
+                    position.x += (dx > 0 ? 1 : -1) * 110.0 * CGFloat(clampedDt)
+                } else {
+                    greetingArrived = true
+                    currentClipKey = "Play"
+                    stateTimer = 2.2
+                    spawnBurst(kind: .heart, count: 3, at: CGPoint(x: position.x, y: position.y + displaySize.height * 0.78))
+                }
+            } else {
+                currentClipKey = "Play"
+                if stateTimer <= 0 {
+                    enterState(.idle, duration: 2.2)
+                }
+            }
+
+        case .waitingForFood:
+            position.y = floorY
+            let bowlX = foodBowlPosition(in: screen).x
+            let dx = bowlX - position.x
+            if abs(dx) > 36 {
+                currentClipKey = "Walk"
+                facingRight = dx > 0
+                position.x += (dx > 0 ? 1 : -1) * 85.0 * CGFloat(clampedDt)
+            } else {
+                currentClipKey = "Sit"
+                facingRight = true
+                if stateTimer <= 0 {
+                    enterState(.eating, duration: 4.5)
+                }
+            }
+
         case .idle, .sit, .play, .stretch, .dizzy, .sniffing, .peeking, .run:
             position.y = floorY
             if stateTimer <= 0 {
@@ -472,7 +540,11 @@ final class PetEngine {
 
         // Need-driven choices
         if needs.hunger < 30 && settings.showFoodBowl {
-            enterState(.eating, duration: 4.5)
+            if Double.random(in: 0...1) < 0.35 {
+                enterState(.waitingForFood, duration: 2.8)
+            } else {
+                enterState(.eating, duration: 4.5)
+            }
             return
         }
         if needs.energy < 24 {
@@ -543,6 +615,8 @@ final class PetEngine {
         case .rainShelter: currentClipKey = "Sit"
         case .tugOfWar: currentClipKey = "Play"
         case .carryingTreasure: currentClipKey = "Walk"
+        case .greeting: currentClipKey = greetingArrived ? "Play" : "Walk"
+        case .waitingForFood: currentClipKey = "Sit"
         default: currentClipKey = newState.rawValue
         }
         frameIndex = 0
