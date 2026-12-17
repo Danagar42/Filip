@@ -131,6 +131,7 @@ namespace FrenchiePet
             actionMenu.DropDownItems.Add(Strings.ActionDizzy, null, delegate { TriggerManualState(PetState.Dizzy); SpawnSweatDrop(); });
             actionMenu.DropDownItems.Add(Strings.ActionPeek, null, delegate { TriggerManualPeek(); });
             actionMenu.DropDownItems.Add(Strings.ActionHideSeek, null, delegate { TriggerManualHideSeek(); });
+            actionMenu.DropDownItems.Add(Strings.ActionDigThrough, null, delegate { TriggerManualDigThrough(); });
             menu.Items.Add(actionMenu);
 
             ToolStripMenuItem sizeMenu = new ToolStripMenuItem(Strings.MenuSize);

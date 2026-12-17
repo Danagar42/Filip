@@ -206,6 +206,12 @@ namespace FrenchiePet
         private float _typingRestTargetX = 0f;
         private bool _typingRestArrived = false;
         private double _digDustTimerMs = 0;
+        private enum DigThroughPhase { None, PreDig, Sinking, Underground }
+        private bool _digThroughScreen = false;
+        private bool _digThroughPendingManual = false;
+        private DigThroughPhase _digThroughPhase = DigThroughPhase.None;
+        private float _digBurrowProgress = 0f;
+        private double _digThroughPhaseTotalMs = 1.0;
         private bool _sniffingArrived = false;
         private bool _sniffInPlace = false;
         private float _sniffTargetX = 0f;

@@ -469,6 +469,132 @@ namespace FrenchiePet
             }
         }
 
+        public bool RenderBurrowFrame(
+            IntPtr hwnd,
+            int row,
+            int col,
+            bool facingRight,
+            float sinkProgress,
+            float holeAlpha,
+            int windowX,
+            int windowY,
+            List<FloatingParticle> particles,
+            float squashX = 1.0f,
+            float squashY = 1.0f)
+        {
+            if (_disposed || _scaledRight == null || _scaledLeft == null || _compositeBuffer == null || _premulBuffer == null)
+            {
+                return false;
+            }
+
+            row = ClampIndex(row, Rows);
+            col = ClampIndex(col, Cols);
+            Bitmap baseScaled = facingRight ? _scaledRight[row, col] : _scaledLeft[row, col];
+
+            if (sinkProgress < 0f) sinkProgress = 0f;
+            if (sinkProgress > 1f) sinkProgress = 1f;
+            if (holeAlpha < 0f) holeAlpha = 0f;
+            if (holeAlpha > 1f) holeAlpha = 1f;
+
+            int groundLineY = TopPadding + SpriteBodyHeight;
+            int sinkPx = (int)Math.Round(SpriteBodyHeight * sinkProgress);
+            int px = Math.Max(2, (int)Math.Round(2f * _totalScale));
+
+            using (Graphics g = Graphics.FromImage(_compositeBuffer))
+            {
+                g.Clear(Color.Transparent);
+                g.CompositingMode = CompositingMode.SourceOver;
+                g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                g.SmoothingMode = SmoothingMode.None;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+
+                // Draw pixel-art burrow hole back rim at ground line
+                if (holeAlpha > 0.04f)
+                {
+                    float holeOpen = Math.Min(1f, 0.35f + sinkProgress * 0.85f);
+                    int holeW = Math.Max(px * 8, (int)Math.Round(ScaledWidth * 0.62f * holeOpen));
+                    holeW = (holeW / px) * px;
+                    int cx = ScaledWidth / 2;
+                    int holeTop = groundLineY - px * 2;
+                    int aHole = (int)Math.Round(215f * holeAlpha);
+                    int aRim = (int)Math.Round(185f * holeAlpha);
+
+                    using (SolidBrush rimBrush = new SolidBrush(Color.FromArgb(aRim, 118, 86, 58)))
+                    using (SolidBrush holeBrush = new SolidBrush(Color.FromArgb(aHole, 28, 20, 26)))
+                    {
+                        g.FillRectangle(rimBrush, cx - (holeW + px * 2) / 2, holeTop - px, holeW + px * 2, px * 3);
+                        g.FillRectangle(holeBrush, cx - holeW / 2, holeTop, holeW, px * 2);
+                    }
+                }
+
+                // Draw sprite shifted downward and clipped at the ground line
+                if (sinkPx < SpriteBodyHeight)
+                {
+                    var prevClip = g.Clip;
+                    g.SetClip(new Rectangle(0, 0, ScaledWidth, groundLineY));
+                    try
+                    {
+                        if (Math.Abs(squashX - 1.0f) > 0.01f || Math.Abs(squashY - 1.0f) > 0.01f)
+                        {
+                            int destW = Math.Max(4, (int)Math.Round(ScaledWidth * squashX));
+                            int destH = Math.Max(4, (int)Math.Round(ScaledHeight * squashY));
+                            int destX = (ScaledWidth - destW) / 2;
+                            int destY = groundLineY - (int)Math.Round(SpriteBodyHeight * squashY) - (int)Math.Round(TopPadding * squashY) + sinkPx;
+                            g.DrawImage(baseScaled, new Rectangle(destX, destY, destW, destH), new Rectangle(0, 0, ScaledWidth, ScaledHeight), GraphicsUnit.Pixel);
+                        }
+                        else
+                        {
+                            g.DrawImageUnscaled(baseScaled, 0, sinkPx);
+                        }
+                    }
+                    finally
+                    {
+                        g.Clip = prevClip;
+                    }
+                }
+
+                // Draw front dirt rim lip over Filip's lower edge so he looks inside the burrow
+                if (holeAlpha > 0.04f)
+                {
+                    float holeOpen = Math.Min(1f, 0.35f + sinkProgress * 0.85f);
+                    int holeW = Math.Max(px * 8, (int)Math.Round(ScaledWidth * 0.62f * holeOpen));
+                    holeW = (holeW / px) * px;
+                    int cx = ScaledWidth / 2;
+                    int aLip = (int)Math.Round(210f * holeAlpha);
+                    int aHighlight = (int)Math.Round(165f * holeAlpha);
+
+                    using (SolidBrush lipBrush = new SolidBrush(Color.FromArgb(aLip, 96, 68, 45)))
+                    using (SolidBrush lumpBrush = new SolidBrush(Color.FromArgb(aHighlight, 145, 108, 72)))
+                    {
+                        g.FillRectangle(lipBrush, cx - (holeW + px * 2) / 2, groundLineY - px, holeW + px * 2, px * 2);
+                        g.FillRectangle(lumpBrush, cx - holeW / 2 - px, groundLineY - px, px * 3, px);
+                        g.FillRectangle(lumpBrush, cx + holeW / 2 - px * 2, groundLineY - px, px * 3, px);
+                    }
+                }
+
+                if (particles != null)
+                {
+                    for (int i = 0; i < particles.Count; i++)
+                    {
+                        DrawParticle(g, particles[i]);
+                    }
+                }
+            }
+
+            ConvertIntoPremultiplied(_compositeBuffer, _premulBuffer, ref _premulByteBuffer);
+
+            IntPtr hTemp = _premulBuffer.GetHbitmap(Color.FromArgb(0));
+            if (hTemp == IntPtr.Zero) return false;
+            try
+            {
+                return NativeMethods.ApplyLayeredHBitmap(hwnd, hTemp, ScaledWidth, ScaledHeight, windowX, windowY);
+            }
+            finally
+            {
+                NativeMethods.DeleteObject(hTemp);
+            }
+        }
+
         private static void DrawParticle(Graphics g, FloatingParticle p)
         {
             float progress = p.AgeMs / p.LifetimeMs;

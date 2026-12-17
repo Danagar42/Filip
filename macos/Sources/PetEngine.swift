@@ -57,6 +57,22 @@ final class PetEngine {
     private var greetingArrived: Bool = false
     private var greetingTargetX: CGFloat = 400
 
+    enum DigThroughPhase { case none, preDig, sinking, underground }
+    private(set) var digThroughScreen: Bool = false
+    private(set) var digThroughPhase: DigThroughPhase = .none
+    private(set) var digBurrowProgress: CGFloat = 0
+    private var digThroughPhaseTotal: Double = 1.0
+    private var digThroughPendingManual: Bool = false
+
+    var digThroughHoleAlpha: CGFloat {
+        guard state == .digging && digThroughScreen else { return 0 }
+        switch digThroughPhase {
+        case .sinking: return 1.0
+        case .underground: return max(0, min(1, CGFloat(stateTimer / max(0.01, digThroughPhaseTotal))))
+        default: return 0
+        }
+    }
+
     var displaySize: CGSize {
         CGSize(
             width: round(atlas.frameSize.width * settings.scale),
@@ -170,10 +186,15 @@ final class PetEngine {
             position.y += velocity.dy * CGFloat(clampedDt)
             velocity.dx *= 0.98
             if position.y <= floorY {
+                let impact = abs(velocity.dy)
                 position.y = floorY
                 velocity = .zero
-                spawnBurst(kind: .dust, count: 4, at: CGPoint(x: position.x, y: floorY + 8))
-                enterState(.sit, duration: 1.0)
+                spawnBurst(kind: .dust, count: impact > 700 ? 6 : 4, at: CGPoint(x: position.x, y: floorY + 8))
+                if impact > 700 {
+                    enterState(.dizzy, duration: 2.2)
+                } else {
+                    enterState(.sit, duration: 1.0)
+                }
             }
 
         case .jump:
@@ -379,6 +400,44 @@ final class PetEngine {
 
         case .digging:
             position.y = floorY
+            if digThroughScreen {
+                if digThroughPhase == .preDig {
+                    if Double.random(in: 0...1) < 0.22 {
+                        spawnParticle(kind: .dust, at: CGPoint(x: position.x + (facingRight ? 16 : -16), y: floorY + 6), vx: facingRight ? -28 : 28, vy: 28)
+                    }
+                    if stateTimer <= 0 {
+                        digThroughPhase = .sinking
+                        digThroughPhaseTotal = 1.45
+                        stateTimer = 1.45
+                        digBurrowProgress = 0
+                        spawnBurst(kind: .star, count: 3, at: CGPoint(x: position.x, y: floorY + 26))
+                        spawnBurst(kind: .dust, count: 4, at: CGPoint(x: position.x, y: floorY + 8))
+                    }
+                } else if digThroughPhase == .sinking {
+                    let linearT = max(0, min(1, CGFloat(1.0 - stateTimer / max(0.01, digThroughPhaseTotal))))
+                    digBurrowProgress = linearT * linearT * (3 - 2 * linearT)
+                    if Double.random(in: 0...1) < 0.24 {
+                        spawnParticle(kind: .dust, at: CGPoint(x: position.x + CGFloat.random(in: -14...14), y: floorY + 6), vx: CGFloat.random(in: -26...26), vy: 34)
+                    }
+                    if stateTimer <= 0 {
+                        digThroughPhase = .underground
+                        digThroughPhaseTotal = 0.34
+                        stateTimer = 0.34
+                        digBurrowProgress = 1.0
+                        spawnBurst(kind: .dust, count: 3, at: CGPoint(x: position.x, y: floorY + 6))
+                    }
+                } else if digThroughPhase == .underground {
+                    if stateTimer <= 0 {
+                        let jitter = CGFloat.random(in: -22...22)
+                        position.x = max(minX, min(maxX, position.x + jitter))
+                        position.y = screen.maxY - displaySize.height * 0.48
+                        velocity = CGVector(dx: facingRight ? 34 : -34, dy: -110)
+                        enterState(.falling, duration: 10.0)
+                        spawnBurst(kind: .star, count: 4, at: CGPoint(x: position.x, y: position.y + displaySize.height * 0.4))
+                    }
+                }
+                break
+            }
             if Double.random(in: 0...1) < 0.14 {
                 spawnParticle(kind: .dust, at: CGPoint(x: position.x + (facingRight ? 16 : -16), y: floorY + 6), vx: facingRight ? -24 : 24, vy: 22)
             }
@@ -627,6 +686,12 @@ final class PetEngine {
     // MARK: - Animation
 
     func enterState(_ newState: PetState, duration: Double) {
+        if state == .digging && newState != .digging {
+            digThroughScreen = false
+            digThroughPhase = .none
+            digBurrowProgress = 0
+            digThroughPendingManual = false
+        }
         state = newState
         switch newState {
         case .rainShelter: currentClipKey = "Sit"
@@ -639,6 +704,30 @@ final class PetEngine {
         frameIndex = 0
         frameTimerMs = 0
         stateTimer = duration
+        if newState == .digging {
+            let startThrough = digThroughPendingManual || Double.random(in: 0...1) < 0.12
+            digThroughPendingManual = false
+            if startThrough {
+                digThroughScreen = true
+                digThroughPhase = .preDig
+                digBurrowProgress = 0
+                digThroughPhaseTotal = 1.1
+                stateTimer = 1.1
+            } else {
+                digThroughScreen = false
+                digThroughPhase = .none
+                digBurrowProgress = 0
+            }
+        }
+    }
+
+    func triggerDigThrough(screen: CGRect) {
+        quietMode = false
+        laserActive = false
+        tugRope = nil
+        position.y = screen.minY
+        digThroughPendingManual = true
+        enterState(.digging, duration: 1.1)
     }
 
     private func advanceAnimation(dtMs: Double) {

@@ -26,6 +26,10 @@ namespace FrenchiePet
 
             if (e.Button == MouseButtons.Left)
             {
+                if (_state == PetState.Digging && _digThroughScreen && _digBurrowProgress > 0.65f)
+                {
+                    return;
+                }
                 _sleepingFromAfk = false;
                 MarkUserNightInteraction();
                 _mouseDown = true;
@@ -63,6 +67,12 @@ namespace FrenchiePet
             if (_forcedSleep && (_state == PetState.Sleep || _state == PetState.GoingToBed))
             {
                 SpawnZzz();
+                return;
+            }
+
+            if (_state == PetState.Digging && _digThroughScreen)
+            {
+                if (_digBurrowProgress <= 0.65f) SpawnHearts(1);
                 return;
             }
 

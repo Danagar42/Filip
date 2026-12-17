@@ -230,7 +230,7 @@ namespace FrenchiePet
         {
             pet.UpdateDigging(dtMs, wa, groundY);
         }
-        public void Exit(PetForm pet) { }
+        public void Exit(PetForm pet) { pet.OnExitDiggingState(); }
     }
 
     internal sealed class DrinkingState : IPetState

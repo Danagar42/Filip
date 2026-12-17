@@ -90,6 +90,7 @@ enum Strings {
     static var actionJump: String { useEnglish ? "Jump" : "Стрибнути" }
     static var actionZoomies: String { useEnglish ? "Zoomies!" : "Зуміс (тигидик!)" }
     static var actionDig: String { useEnglish ? "Dig" : "Покопати" }
+    static var actionDigThrough: String { useEnglish ? "Dig Through Screen" : "Прокопати екран" }
     static var actionSniff: String { useEnglish ? "Sniff" : "Понюхати" }
     static var actionPant: String { useEnglish ? "Pant (Hot Day)" : "Хекати (спека)" }
     static var actionDizzy: String { useEnglish ? "Dizzy" : "Запаморочення" }

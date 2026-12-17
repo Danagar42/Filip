@@ -267,6 +267,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.representedObject = st.rawValue
             actMenu.addItem(item)
         }
+        let digThroughItem = NSMenuItem(title: Strings.actionDigThrough, action: #selector(triggerDigThrough), keyEquivalent: "")
+        digThroughItem.target = self
+        actMenu.addItem(digThroughItem)
         actItem.submenu = actMenu
         menu.addItem(actItem)
 
@@ -368,6 +371,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func triggerAction(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let st = PetState(rawValue: raw) else { return }
         engine.triggerAction(st, screen: currentScreen)
+    }
+
+    @objc private func triggerDigThrough() {
+        engine.triggerDigThrough(screen: currentScreen)
     }
 
     @objc private func setScale(_ sender: NSMenuItem) {

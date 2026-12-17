@@ -407,6 +407,29 @@ namespace FrenchiePet
             StartPeeking(GetWorkArea());
         }
 
+        private void TriggerManualDigThrough()
+        {
+            _chaseCursor = false;
+            _sleepingFromAfk = false;
+            MarkUserNightInteraction();
+            SetForcedSleep(false);
+            _pendingGoToBedAfterFall = false;
+            if (_chaseMenuItem != null) _chaseMenuItem.Checked = false;
+
+            if (_state == PetState.Dragging || _state == PetState.Falling)
+            {
+                return;
+            }
+
+            ReleaseCarriedToy();
+            ReleaseBedOccupancy();
+            DetachFromWindow(false);
+            Rectangle wa = GetWorkArea();
+            _posY = GetGroundY(wa);
+            _digThroughPendingManual = true;
+            EnterState(PetState.Digging);
+        }
+
         private void OnTick(object sender, EventArgs e)
         {
             DateTime now = DateTime.UtcNow;
@@ -947,7 +970,14 @@ namespace FrenchiePet
                             _autonomousGlobalCooldownMs = _rng.Next(65000, 105000);
                             int roll = _rng.Next(100);
                             float pScale = PhysicsScale;
-                            if (roll < 45 && _crumbs.Count < 4)
+                            if (roll < 8 && !_reducedMotion && _perchedWindow == IntPtr.Zero)
+                            {
+                                // Rare surprise: digs straight through the bottom of the screen and falls from the top!
+                                _digThroughPendingManual = true;
+                                EnterState(PetState.Digging);
+                                return true;
+                            }
+                            else if (roll < 45 && _crumbs.Count < 4)
                             {
                                 // Digs up a surprise hidden snack right in front of himself
                                 float dir = _facingRight ? 1f : -1f;
@@ -2061,17 +2091,71 @@ namespace FrenchiePet
             }
         }
 
+        internal static float ComputeDigBurrowProgress(float linearT)
+        {
+            float t = Clamp(linearT, 0f, 1f);
+            // Smooth ease-in-out so Filip accelerates into the ground and settles cleanly
+            return t * t * (3f - 2f * t);
+        }
+
+        internal static PointF ComputeDigThroughDropPosition(float currentX, Rectangle wa, int spriteWidth, int spriteHeight, float horizontalJitter)
+        {
+            float margin = Math.Min(24f, Math.Max(0f, (wa.Width - spriteWidth) * 0.5f));
+            float minX = wa.Left + margin;
+            float maxX = Math.Max(minX, wa.Right - spriteWidth - margin);
+            float dropX = Clamp(currentX + horizontalJitter, minX, maxX);
+            // Center Y stays slightly below wa.Top so Screen.FromPoint stays on the same monitor
+            float dropY = wa.Top - spriteHeight * 0.48f;
+            return new PointF(dropX, dropY);
+        }
+
         internal void OnEnterDiggingState()
         {
-            _stateTimerMs = 2400.0;
-            _digDustTimerMs = 150.0;
-            SetSquash(1.12f, 0.88f);
-            SpawnRunDust();
+            bool startDigThrough = _digThroughPendingManual ||
+                (!_reducedMotion && _perchedWindow == IntPtr.Zero && _rng.Next(100) < 12);
+            _digThroughPendingManual = false;
+
+            if (startDigThrough)
+            {
+                _digThroughScreen = true;
+                _digThroughPhase = DigThroughPhase.PreDig;
+                _digBurrowProgress = 0f;
+                _digThroughPhaseTotalMs = 1100.0;
+                _stateTimerMs = 1100.0;
+                _digDustTimerMs = 120.0;
+                SetSquash(1.14f, 0.86f);
+                SpawnRunDust();
+            }
+            else
+            {
+                _digThroughScreen = false;
+                _digThroughPhase = DigThroughPhase.None;
+                _digBurrowProgress = 0f;
+                _stateTimerMs = 2400.0;
+                _digDustTimerMs = 150.0;
+                SetSquash(1.12f, 0.88f);
+                SpawnRunDust();
+            }
+        }
+
+        internal void OnExitDiggingState()
+        {
+            _digThroughScreen = false;
+            _digThroughPhase = DigThroughPhase.None;
+            _digBurrowProgress = 0f;
+            _digThroughPendingManual = false;
         }
 
         internal void UpdateDigging(double dtMs, Rectangle wa, float groundY)
         {
             _posY = groundY;
+
+            if (_digThroughScreen)
+            {
+                UpdateDigThrough(dtMs, wa);
+                return;
+            }
+
             _digDustTimerMs -= dtMs;
             if (_digDustTimerMs <= 0)
             {
@@ -2111,6 +2195,77 @@ namespace FrenchiePet
                 }
                 SpawnEmotion(ParticleKind.IdeaBulb);
                 EnterState(PetState.Idle);
+            }
+        }
+
+        private void UpdateDigThrough(double dtMs, Rectangle wa)
+        {
+            if (_digThroughPhase == DigThroughPhase.PreDig)
+            {
+                _digDustTimerMs -= dtMs;
+                if (_digDustTimerMs <= 0)
+                {
+                    _digDustTimerMs = 220.0;
+                    SetSquash(1.14f, 0.86f);
+                    SpawnRunDust();
+                    SpawnSparks(4, _facingRight ? 0.72f : 0.28f, 0.84f);
+                }
+
+                _stateTimerMs -= dtMs;
+                if (_stateTimerMs <= 0)
+                {
+                    _digThroughPhase = DigThroughPhase.Sinking;
+                    _digThroughPhaseTotalMs = 1450.0;
+                    _stateTimerMs = 1450.0;
+                    _digBurrowProgress = 0f;
+                    _digDustTimerMs = 140.0;
+                    SpawnEmotion(ParticleKind.Exclamation);
+                    SpawnRunDust();
+                    SpawnSparks(5, 0.50f, 0.86f);
+                }
+            }
+            else if (_digThroughPhase == DigThroughPhase.Sinking)
+            {
+                _stateTimerMs -= dtMs;
+                float linearT = Clamp((float)(1.0 - _stateTimerMs / Math.Max(1.0, _digThroughPhaseTotalMs)), 0f, 1f);
+                _digBurrowProgress = ComputeDigBurrowProgress(linearT);
+
+                _digDustTimerMs -= dtMs;
+                if (_digDustTimerMs <= 0)
+                {
+                    _digDustTimerMs = 190.0;
+                    SetSquash(1.10f, 0.90f);
+                    SpawnRunDust();
+                    SpawnSparks(4, 0.50f, 0.88f);
+                }
+
+                if (_stateTimerMs <= 0)
+                {
+                    _digThroughPhase = DigThroughPhase.Underground;
+                    _digThroughPhaseTotalMs = 340.0;
+                    _stateTimerMs = 340.0;
+                    _digBurrowProgress = 1f;
+                    SpawnRunDust();
+                }
+            }
+            else if (_digThroughPhase == DigThroughPhase.Underground)
+            {
+                _stateTimerMs -= dtMs;
+                if (_stateTimerMs <= 0)
+                {
+                    float pScale = PhysicsScale;
+                    PointF dropPos = ComputeDigThroughDropPosition(
+                        _posX, wa, _atlas.ScaledWidth, _atlas.ScaledHeight, _rng.Next(-22, 23) * pScale);
+                    _posX = dropPos.X;
+                    _posY = dropPos.Y;
+                    _velX = (_facingRight ? 1f : -1f) * 28f * pScale;
+                    _velY = 95f * pScale;
+                    _perchedWindow = IntPtr.Zero;
+                    EnterState(PetState.Falling);
+                    _frameIndex = 2;
+                    SpawnEmotion(ParticleKind.Exclamation);
+                    SpawnSparks(5, 0.50f, 0.45f);
+                }
             }
         }
 

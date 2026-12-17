@@ -369,6 +369,41 @@ final class PetCanvasView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let size = bounds.size
+        let isBurrowing = engine.state == .digging && engine.digThroughScreen &&
+            (engine.digThroughPhase == .sinking || engine.digThroughPhase == .underground)
+
+        if isBurrowing {
+            let holeAlpha = engine.digThroughHoleAlpha
+            if holeAlpha > 0.04 {
+                let openFrac = min(1.0, 0.35 + engine.digBurrowProgress * 0.85)
+                let holeW = size.width * 0.62 * openFrac
+                let holeRect = NSRect(x: (size.width - holeW) / 2, y: 0, width: holeW, height: 10)
+                NSColor(calibratedRed: 0.46, green: 0.34, blue: 0.23, alpha: 0.72 * holeAlpha).setFill()
+                NSBezierPath(ovalIn: holeRect.insetBy(dx: -4, dy: -2)).fill()
+                NSColor(calibratedRed: 0.11, green: 0.08, blue: 0.10, alpha: 0.85 * holeAlpha).setFill()
+                NSBezierPath(ovalIn: holeRect).fill()
+            }
+
+            if engine.digBurrowProgress < 1.0,
+               let sprite = engine.atlas.frame(clipKey: engine.currentClipKey, frameIndex: engine.frameIndex, facingRight: engine.facingRight) {
+                let sinkY = size.height * engine.digBurrowProgress
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(rect: bounds).addClip()
+                let drawRect = NSRect(x: 0, y: -sinkY, width: size.width, height: size.height)
+                sprite.draw(in: drawRect, from: NSRect(origin: .zero, size: sprite.size), operation: .sourceOver, fraction: 1.0)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+
+            if holeAlpha > 0.04 {
+                let openFrac = min(1.0, 0.35 + engine.digBurrowProgress * 0.85)
+                let holeW = size.width * 0.62 * openFrac
+                let lipRect = NSRect(x: (size.width - holeW) / 2 - 4, y: 0, width: holeW + 8, height: 4)
+                NSColor(calibratedRed: 0.38, green: 0.27, blue: 0.18, alpha: 0.82 * holeAlpha).setFill()
+                NSBezierPath(roundedRect: lipRect, xRadius: 2, yRadius: 2).fill()
+            }
+            return
+        }
+
         // Subtle ground shadow when near floor
         if let screen = NSScreen.main?.visibleFrame, engine.position.y <= screen.minY + 12 {
             let shadowW = size.width * 0.52

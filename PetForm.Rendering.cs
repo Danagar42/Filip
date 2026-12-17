@@ -612,6 +612,21 @@ namespace FrenchiePet
                 return;
             }
 
+            if (_state == PetState.Digging && _digThroughScreen &&
+                (_digThroughPhase == DigThroughPhase.Sinking || _digThroughPhase == DigThroughPhase.Underground))
+            {
+                float holeAlpha = (_digThroughPhase == DigThroughPhase.Underground)
+                    ? Clamp((float)(_stateTimerMs / Math.Max(1.0, _digThroughPhaseTotalMs)), 0f, 1f)
+                    : 1f;
+                if (_atlas.RenderBurrowFrame(Handle, row, _frameIndex, _facingRight, _digBurrowProgress, holeAlpha, x, y, _particles, _squashX, _squashY))
+                {
+                    _lastRenderedHBitmap = IntPtr.Zero;
+                    _lastRenderedX = x;
+                    _lastRenderedY = y;
+                }
+                return;
+            }
+
             float shadowScale = ComputeContactShadowScale();
             bool cachedIsShadowless = (row == 4 && _atlas.HasBuiltInSleepBed);
             bool needsDynamicShadow = cachedIsShadowless

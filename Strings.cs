@@ -142,6 +142,7 @@ namespace FrenchiePet
         public static string ActionDizzy { get { return UseEnglish ? "Dizzy" : "Запаморочення"; } }
         public static string ActionPeek { get { return UseEnglish ? "Peek from Screen Edge" : "Виглянути з краю екрана"; } }
         public static string ActionHideSeek { get { return UseEnglish ? "Hide && Seek (Behind Window)" : "Хованки (за вікном)"; } }
+        public static string ActionDigThrough { get { return UseEnglish ? "Dig Through Screen" : "Прокопати екран"; } }
 
         public static string MenuSize { get { return UseEnglish ? "Size" : "Розмір"; } }
         public static string MenuSettings { get { return UseEnglish ? "Settings" : "Налаштування"; } }

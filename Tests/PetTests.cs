@@ -43,6 +43,7 @@ namespace FrenchiePet.Tests
             TestCallWindowTitleDetection();
             TestPomodoroAutoRepeatAndSessions();
             TestLanguageSwitchingAndTugMidpoint();
+            TestDigThroughScreenPhysicsAndProgress();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -920,6 +921,27 @@ namespace FrenchiePet.Tests
             System.Drawing.PointF slack = TugRopeProp.ComputeRopeMidpoint(0f, 0f, 100f, 0f, 0f, 0f);
             System.Drawing.PointF taut = TugRopeProp.ComputeRopeMidpoint(0f, 0f, 100f, 0f, 1f, 0f);
             Assert(slack.Y > taut.Y + 10f, "Slack tug rope sags lower than taut tug rope");
+        }
+
+        private static void TestDigThroughScreenPhysicsAndProgress()
+        {
+            Assert(PetForm.ComputeDigBurrowProgress(-0.5f) == 0f, "Dig burrow progress clamps below 0");
+            Assert(PetForm.ComputeDigBurrowProgress(0f) == 0f, "Dig burrow progress starts at 0");
+            Assert(PetForm.ComputeDigBurrowProgress(0.5f) == 0.5f, "Dig burrow progress midpoint is 0.5");
+            Assert(PetForm.ComputeDigBurrowProgress(1f) == 1f, "Dig burrow progress ends at 1");
+            Assert(PetForm.ComputeDigBurrowProgress(2f) == 1f, "Dig burrow progress clamps above 1");
+
+            System.Drawing.Rectangle wa = new System.Drawing.Rectangle(0, 0, 1920, 1040);
+            System.Drawing.PointF drop = PetForm.ComputeDigThroughDropPosition(800f, wa, 128, 128, 12f);
+            Assert(drop.X >= wa.Left + 24f && drop.X <= wa.Right - 128 - 24f, "Dig-through drop X stays inside horizontal margin");
+            Assert(drop.Y < wa.Top, "Dig-through drop Y starts emerging from top edge");
+            Assert(drop.Y + 128 * 0.5f >= wa.Top, "Dig-through drop center stays inside monitor top for Screen.FromPoint");
+
+            System.Drawing.PointF clampedLeft = PetForm.ComputeDigThroughDropPosition(-200f, wa, 128, 128, -50f);
+            Assert(clampedLeft.X == wa.Left + 24f, "Dig-through drop X clamps at left margin");
+
+            System.Drawing.PointF clampedRight = PetForm.ComputeDigThroughDropPosition(2500f, wa, 128, 128, 50f);
+            Assert(clampedRight.X == wa.Right - 128 - 24f, "Dig-through drop X clamps at right margin");
         }
     }
 }
