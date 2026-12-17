@@ -601,7 +601,10 @@ namespace FrenchiePet
                     else
                     {
                         Rectangle wa = GetWorkArea();
-                        _posX = Clamp(_posX, wa.Left, wa.Right - _atlas.ScaledWidth);
+                        float minLeft;
+                        float maxRight;
+                        GetHorizontalWrapBounds(wa, out minLeft, out maxRight);
+                        _posX = Clamp(_posX, minLeft, maxRight - _atlas.ScaledWidth);
                         _posY = GetGroundY(wa);
                     }
                 }

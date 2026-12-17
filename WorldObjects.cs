@@ -2220,13 +2220,11 @@ namespace FrenchiePet
                         new Rectangle(0, 0, gridW, gridH),
                         GraphicsUnit.Pixel);
 
+                    PosX = originX;
+                    PosY = originY;
                     SetPropBitmap(bmp);
                 }
             }
-
-            PosX = originX;
-            PosY = originY;
-            Render(false);
         }
 
         private static void DrawPixelSparkle(Color[,] grid, int gridW, int gridH, int cx, int cy, bool cross, Color core, Color arm)

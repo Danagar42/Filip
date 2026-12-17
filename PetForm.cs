@@ -393,6 +393,7 @@ namespace FrenchiePet
             _atlas.RebuildScaledFrames(_sizeMultiplier, initialDpi);
 
             FormBorderStyle = FormBorderStyle.None;
+            AutoScaleMode = AutoScaleMode.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
@@ -515,11 +516,7 @@ namespace FrenchiePet
             }
             if (m.Msg == NativeMethods.WM_DPICHANGED)
             {
-                int newDpiY = (m.WParam.ToInt32() >> 16) & 0xFFFF;
-                if (newDpiY >= 96)
-                {
-                    ApplyScaleAndDpi(_sizeMultiplier, newDpiY / 96.0f);
-                }
+                CheckMonitorDpiChange();
                 return;
             }
             if (m.Msg == NativeMethods.WM_HOTKEY)

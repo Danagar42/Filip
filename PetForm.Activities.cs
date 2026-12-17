@@ -1508,14 +1508,15 @@ namespace FrenchiePet
                 _tugDurationMs += dtMs;
                 _tugTensionPhase += dt * 13f;
 
-                float mouthX;
-                float mouthY;
-                GetTugMouthPosition(out mouthX, out mouthY);
                 float rawDx = cursor.X - petCenterX;
                 if (Math.Abs(rawDx) > 8f * pScale)
                 {
                     _facingRight = rawDx > 0;
                 }
+
+                float mouthX;
+                float mouthY;
+                GetTugMouthPosition(out mouthX, out mouthY);
 
                 float maxReach = 92f * pScale;
                 float curDx = cursor.X - mouthX;
