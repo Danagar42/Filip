@@ -1986,73 +1986,242 @@ namespace FrenchiePet
 
             PointF ctrl = ComputeRopeMidpoint(x0, y0, x1, y1, _tension01, _phaseTime);
 
-            using (Bitmap bmp = new Bitmap(canvasW, canvasH, PixelFormat.Format32bppArgb))
-            using (Graphics g = Graphics.FromImage(bmp))
+            int pixelSize = Math.Max(2, (int)Math.Round(2.5f * s));
+            int gridW = Math.Max(16, (int)Math.Ceiling(canvasW / (float)pixelSize));
+            int gridH = Math.Max(16, (int)Math.Ceiling(canvasH / (float)pixelSize));
+
+            float gx0 = x0 / pixelSize;
+            float gy0 = y0 / pixelSize;
+            float gx1 = x1 / pixelSize;
+            float gy1 = y1 / pixelSize;
+            float gCtrlX = ctrl.X / pixelSize;
+            float gCtrlY = ctrl.Y / pixelSize;
+
+            Color[,] grid = new Color[gridW, gridH];
+
+            Color cOutline = Color.FromArgb(255, 42, 26, 22);
+            Color cCream = Color.FromArgb(255, 242, 226, 196);
+            Color cCreamShade = Color.FromArgb(255, 201, 179, 144);
+            Color cCreamHigh = Color.FromArgb(255, 255, 249, 232);
+            Color cRed = Color.FromArgb(255, 217, 87, 83);
+            Color cRedShade = Color.FromArgb(255, 168, 59, 56);
+            Color cBlue = Color.FromArgb(255, 77, 134, 198);
+            Color cBlueShade = Color.FromArgb(255, 53, 97, 150);
+
+            float d0c = (float)Math.Sqrt((gCtrlX - gx0) * (gCtrlX - gx0) + (gCtrlY - gy0) * (gCtrlY - gy0));
+            float dc1 = (float)Math.Sqrt((gx1 - gCtrlX) * (gx1 - gCtrlX) + (gy1 - gCtrlY) * (gy1 - gCtrlY));
+            float approxGridDist = d0c + dc1;
+            int steps = Math.Max(24, (int)Math.Ceiling(approxGridDist * 2.5f));
+
+            float prevX = gx0;
+            float prevY = gy0;
+            float arcLen = 0f;
+
+            for (int i = 0; i <= steps; i++)
             {
-                g.Clear(Color.Transparent);
-                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float u = i / (float)steps;
+                float inv = 1f - u;
+                float gx = inv * inv * gx0 + 2f * inv * u * gCtrlX + u * u * gx1;
+                float gy = inv * inv * gy0 + 2f * inv * u * gCtrlY + u * u * gy1;
 
-                // Sample quadratic Bezier points along the rope
-                int segs = 18;
-                PointF[] pts = new PointF[segs + 1];
-                for (int i = 0; i <= segs; i++)
+                if (i > 0)
                 {
-                    float u = i / (float)segs;
-                    float inv = 1f - u;
-                    pts[i] = new PointF(
-                        inv * inv * x0 + 2f * inv * u * ctrl.X + u * u * x1,
-                        inv * inv * y0 + 2f * inv * u * ctrl.Y + u * u * y1);
+                    float dx = gx - prevX;
+                    float dy = gy - prevY;
+                    arcLen += (float)Math.Sqrt(dx * dx + dy * dy);
+                }
+                prevX = gx;
+                prevY = gy;
+
+                // Taper slightly near the mouth so the rope sits cleanly between the teeth
+                float r = (u < 0.10f) ? (0.75f + (u / 0.10f) * 0.40f) : 1.15f;
+                int stripeIdx = ((int)(arcLen / 2.4f)) % 4;
+                Color baseCol;
+                Color shadeCol;
+                if (stripeIdx == 1)
+                {
+                    baseCol = cRed;
+                    shadeCol = cRedShade;
+                }
+                else if (stripeIdx == 3)
+                {
+                    baseCol = cBlue;
+                    shadeCol = cBlueShade;
+                }
+                else
+                {
+                    baseCol = cCream;
+                    shadeCol = cCreamShade;
                 }
 
-                // Warm dark outline
-                using (Pen pOut = new Pen(Color.FromArgb(255, 58, 38, 30), Math.Max(7f, 8.5f * s)))
-                {
-                    pOut.StartCap = LineCap.Round;
-                    pOut.EndCap = LineCap.Round;
-                    pOut.LineJoin = LineJoin.Round;
-                    g.DrawLines(pOut, pts);
-                }
+                int minPx = Math.Max(1, (int)Math.Floor(gx - r - 1f));
+                int maxPx = Math.Min(gridW - 2, (int)Math.Ceiling(gx + r + 1f));
+                int minPy = Math.Max(1, (int)Math.Floor(gy - r - 1f));
+                int maxPy = Math.Min(gridH - 2, (int)Math.Ceiling(gy + r + 1f));
+                float rSq = r * r;
 
-                // Cream base cord
-                using (Pen pBase = new Pen(Color.FromArgb(255, 246, 234, 206), Math.Max(4.5f, 5.5f * s)))
+                for (int py = minPy; py <= maxPy; py++)
                 {
-                    pBase.StartCap = LineCap.Round;
-                    pBase.EndCap = LineCap.Round;
-                    pBase.LineJoin = LineJoin.Round;
-                    g.DrawLines(pBase, pts);
-                }
-
-                // Alternating red & blue braided stripes
-                float stripeWidth = Math.Max(3.2f, 4.2f * s);
-                using (Pen pRed = new Pen(Color.FromArgb(255, 224, 74, 68), stripeWidth))
-                using (Pen pBlue = new Pen(Color.FromArgb(255, 66, 140, 216), stripeWidth))
-                {
-                    pRed.StartCap = LineCap.Round;
-                    pRed.EndCap = LineCap.Round;
-                    pBlue.StartCap = LineCap.Round;
-                    pBlue.EndCap = LineCap.Round;
-                    for (int i = 1; i < segs - 1; i += 2)
+                    for (int px = minPx; px <= maxPx; px++)
                     {
-                        g.DrawLine((i / 2) % 2 == 0 ? pRed : pBlue, pts[i], pts[i + 1]);
+                        float ox = px - gx;
+                        float oy = py - gy;
+                        if (ox * ox + oy * oy <= rSq)
+                        {
+                            grid[px, py] = (oy > 0.25f) ? shadeCol : baseCol;
+                        }
+                    }
+                }
+            }
+
+            // Free-end tassels oriented along the rope tangent
+            float tx = gx1 - gCtrlX;
+            float ty = gy1 - gCtrlY;
+            float tLen = (float)Math.Sqrt(tx * tx + ty * ty);
+            if (tLen < 0.001f)
+            {
+                tx = gx1 - gx0;
+                ty = gy1 - gy0;
+                tLen = (float)Math.Sqrt(tx * tx + ty * ty);
+            }
+            if (tLen < 0.001f)
+            {
+                tx = 1f;
+                ty = 0f;
+            }
+            else
+            {
+                tx /= tLen;
+                ty /= tLen;
+            }
+            float nx = -ty;
+            float ny = tx;
+
+            float[] tasselOffsets = new float[] { -1.3f, 0f, 1.3f };
+            for (int tIdx = 0; tIdx < tasselOffsets.Length; tIdx++)
+            {
+                float off = tasselOffsets[tIdx];
+                Color tCol = (tIdx == 2) ? cCreamShade : cCream;
+                for (int step = 2; step <= 5; step++)
+                {
+                    float fx = gx1 + tx * step + nx * (off + (step - 2) * 0.22f * off);
+                    float fy = gy1 + ty * step + ny * (off + (step - 2) * 0.22f * off);
+                    int px = (int)Math.Round(fx);
+                    int py = (int)Math.Round(fy);
+                    if (px >= 1 && px <= gridW - 2 && py >= 1 && py <= gridH - 2)
+                    {
+                        grid[px, py] = tCol;
+                    }
+                }
+            }
+
+            // Compact pixel knot at the free end only (no knot at the mouth end)
+            float knotR = 2.25f;
+            float knotRSq = knotR * knotR;
+            int kMinX = Math.Max(1, (int)Math.Floor(gx1 - knotR - 1f));
+            int kMaxX = Math.Min(gridW - 2, (int)Math.Ceiling(gx1 + knotR + 1f));
+            int kMinY = Math.Max(1, (int)Math.Floor(gy1 - knotR - 1f));
+            int kMaxY = Math.Min(gridH - 2, (int)Math.Ceiling(gy1 + knotR + 1f));
+            for (int py = kMinY; py <= kMaxY; py++)
+            {
+                for (int px = kMinX; px <= kMaxX; px++)
+                {
+                    float ox = px - gx1;
+                    float oy = py - gy1;
+                    if (ox * ox + oy * oy <= knotRSq)
+                    {
+                        if (ox + oy < -0.6f)
+                        {
+                            grid[px, py] = cCreamHigh;
+                        }
+                        else if (oy > 0.5f)
+                        {
+                            grid[px, py] = cCreamShade;
+                        }
+                        else
+                        {
+                            grid[px, py] = cCream;
+                        }
+                    }
+                }
+            }
+
+            // 1-pixel dark pixel-art outline around filled rope/knot pixels
+            bool[,] filled = new bool[gridW, gridH];
+            for (int y = 0; y < gridH; y++)
+            {
+                for (int x = 0; x < gridW; x++)
+                {
+                    filled[x, y] = grid[x, y].A > 0;
+                }
+            }
+            for (int y = 0; y < gridH; y++)
+            {
+                for (int x = 0; x < gridW; x++)
+                {
+                    if (filled[x, y]) continue;
+                    bool touches = (x > 0 && filled[x - 1, y])
+                        || (x < gridW - 1 && filled[x + 1, y])
+                        || (y > 0 && filled[x, y - 1])
+                        || (y < gridH - 1 && filled[x, y + 1]);
+                    if (touches)
+                    {
+                        grid[x, y] = cOutline;
+                    }
+                }
+            }
+
+            // Crisp pixel sparkles near the free knot when inviting play
+            if (_isInviting)
+            {
+                Color cSparkGold = Color.FromArgb(255, 255, 232, 133);
+                Color cSparkCore = Color.FromArgb(255, 255, 248, 220);
+                float bob = (float)Math.Sin(_phaseTime * 3.0f) * 1.0f;
+
+                if (Math.Sin(_phaseTime * 4.5f) > -0.25)
+                {
+                    int sx1 = (int)Math.Round(gx1 + 4.2f);
+                    int sy1 = (int)Math.Round(gy1 - 4.2f + bob);
+                    DrawPixelSparkle(grid, gridW, gridH, sx1, sy1, true, cSparkCore, cSparkGold);
+                }
+
+                if (Math.Sin(_phaseTime * 4.5f + 2.4f) > -0.1)
+                {
+                    int sx2 = (int)Math.Round(gx1 - 3.6f);
+                    int sy2 = (int)Math.Round(gy1 + 4.4f - bob);
+                    DrawPixelSparkle(grid, gridW, gridH, sx2, sy2, false, cSparkCore, cSparkGold);
+                }
+            }
+
+            using (Bitmap smallBmp = new Bitmap(gridW, gridH, PixelFormat.Format32bppArgb))
+            {
+                for (int y = 0; y < gridH; y++)
+                {
+                    for (int x = 0; x < gridW; x++)
+                    {
+                        Color c = grid[x, y];
+                        if (c.A > 0)
+                        {
+                            smallBmp.SetPixel(x, y, c);
+                        }
                     }
                 }
 
-                // Inviting pulse ring on the free knot
-                if (_isInviting)
+                using (Bitmap bmp = new Bitmap(canvasW, canvasH, PixelFormat.Format32bppArgb))
+                using (Graphics g = Graphics.FromImage(bmp))
                 {
-                    float pulse = 0.5f + 0.5f * (float)Math.Sin(_phaseTime * 3.0f);
-                    float ringR = (10f + pulse * 4f) * s;
-                    using (Pen glow = new Pen(Color.FromArgb((int)(95 + pulse * 90), 245, 162, 66), 2.2f * s))
-                    {
-                        g.DrawEllipse(glow, x1 - ringR, y1 - ringR, ringR * 2f, ringR * 2f);
-                    }
+                    g.Clear(Color.Transparent);
+                    g.SmoothingMode = SmoothingMode.None;
+                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.DrawImage(
+                        smallBmp,
+                        new Rectangle(0, 0, gridW * pixelSize, gridH * pixelSize),
+                        new Rectangle(0, 0, gridW, gridH),
+                        GraphicsUnit.Pixel);
+
+                    SetPropBitmap(bmp);
                 }
-
-                // Knots & frayed tassels at both ends
-                DrawKnot(g, x0, y0, s, false);
-                DrawKnot(g, x1, y1, s, true);
-
-                SetPropBitmap(bmp);
             }
 
             PosX = originX;
@@ -2060,32 +2229,24 @@ namespace FrenchiePet
             Render(false);
         }
 
-        private static void DrawKnot(Graphics g, float cx, float cy, float s, bool withTassels)
+        private static void DrawPixelSparkle(Color[,] grid, int gridW, int gridH, int cx, int cy, bool cross, Color core, Color arm)
         {
-            float r = 6.2f * s;
-            if (withTassels)
+            if (cx >= 0 && cx < gridW && cy >= 0 && cy < gridH)
             {
-                using (Pen tOut = new Pen(Color.FromArgb(255, 58, 38, 30), 2.2f * s))
-                using (Pen tCream = new Pen(Color.FromArgb(255, 240, 224, 192), 1.4f * s))
-                {
-                    tOut.StartCap = LineCap.Round;
-                    tOut.EndCap = LineCap.Round;
-                    tCream.StartCap = LineCap.Round;
-                    tCream.EndCap = LineCap.Round;
-                    g.DrawLine(tOut, cx + 2f * s, cy - 2f * s, cx + 9f * s, cy - 5f * s);
-                    g.DrawLine(tOut, cx + 2f * s, cy + 2f * s, cx + 9f * s, cy + 5f * s);
-                    g.DrawLine(tCream, cx + 2f * s, cy - 2f * s, cx + 9f * s, cy - 5f * s);
-                    g.DrawLine(tCream, cx + 2f * s, cy + 2f * s, cx + 9f * s, cy + 5f * s);
-                }
+                grid[cx, cy] = core;
             }
+            if (!cross) return;
 
-            using (SolidBrush bOut = new SolidBrush(Color.FromArgb(255, 58, 38, 30)))
-            using (SolidBrush bKnot = new SolidBrush(Color.FromArgb(255, 242, 226, 194)))
-            using (SolidBrush bHigh = new SolidBrush(Color.FromArgb(255, 255, 250, 236)))
+            int[] dx = new int[] { -1, 1, 0, 0 };
+            int[] dy = new int[] { 0, 0, -1, 1 };
+            for (int i = 0; i < 4; i++)
             {
-                g.FillEllipse(bOut, cx - r - 1.5f * s, cy - r - 1.5f * s, (r + 1.5f * s) * 2f, (r + 1.5f * s) * 2f);
-                g.FillEllipse(bKnot, cx - r, cy - r, r * 2f, r * 2f);
-                g.FillEllipse(bHigh, cx - r * 0.55f, cy - r * 0.55f, r * 0.85f, r * 0.7f);
+                int px = cx + dx[i];
+                int py = cy + dy[i];
+                if (px >= 0 && px < gridW && py >= 0 && py < gridH && grid[px, py].A == 0)
+                {
+                    grid[px, py] = arm;
+                }
             }
         }
     }

@@ -82,10 +82,19 @@ namespace FrenchiePet
                 ActiveMoveDurationMs += dtMs;
                 RestDurationMs = 0;
             }
-            else if (state == PetState.Walk || state == PetState.Play)
+            else if (state == PetState.Walk || state == PetState.Play ||
+                     state == PetState.GoingToBed || state == PetState.CleaningCrumbs ||
+                     state == PetState.CuriousCursor || state == PetState.Greeting ||
+                     state == PetState.CarryingTreasure || state == PetState.Digging)
             {
                 float drain = (state == PetState.Play ? cfg.PlayEnergyDrainPerSec : cfg.WalkEnergyDrainPerSec) * (HotDayMode ? cfg.HotDayWalkMultiplier : 1.0f);
                 Energy = Clamp(Energy - drain * dt, 0f, 100f);
+                Hunger = Clamp(Hunger + cfg.WalkHungerPerSec * dt, 0f, 100f);
+                ActiveMoveDurationMs += dtMs;
+                RestDurationMs = 0;
+            }
+            else if (state == PetState.TugOfWar)
+            {
                 Hunger = Clamp(Hunger + cfg.WalkHungerPerSec * dt, 0f, 100f);
                 ActiveMoveDurationMs += dtMs;
                 RestDurationMs = 0;
@@ -231,19 +240,10 @@ namespace FrenchiePet
                 wZoomies = 7f;
             }
 
-            if (isNight)
-            {
-                wRun *= 0.25f;
-                wJump *= 0.35f;
-                wPlay *= 0.55f;
-                wSit *= 1.55f;
-                wSleep *= 2.6f;
-            }
-
             if (isLateNight)
             {
                 wSleep *= 4.0f;
-                wSit *= 1.5f;
+                wSit *= 1.8f;
                 wRun = 0f;
                 wJump = 0f;
                 wZoomies = 0f;
@@ -251,12 +251,20 @@ namespace FrenchiePet
             }
             else if (isEvening)
             {
-                wSleep *= 2.2f;
+                wSleep *= 1.6f;
                 wSit *= 1.45f;
                 wRun *= 0.35f;
                 wJump *= 0.45f;
                 wPlay *= 0.6f;
                 wZoomies = 0f;
+            }
+            else if (isNight)
+            {
+                wRun *= 0.25f;
+                wJump *= 0.35f;
+                wPlay *= 0.55f;
+                wSit *= 1.55f;
+                wSleep *= 2.2f;
             }
             else if (isMorning && Energy > 40f)
             {
@@ -280,11 +288,26 @@ namespace FrenchiePet
                 wRun *= 0.4f;
                 wJump *= 0.5f;
             }
-            else if (Energy > 78f && !isNight)
+            else if (Energy > 78f)
             {
-                wRun += 8f;
-                wPlay += 8f;
-                wJump += 5f;
+                if (!isNight && !isLateNight && !isEvening)
+                {
+                    wSleep = 0f;
+                    wRun += 8f;
+                    wPlay += 8f;
+                    wJump += 5f;
+                }
+                else if (isEvening)
+                {
+                    wSleep *= 0.35f;
+                }
+            }
+            else
+            {
+                if (!isNight && !isLateNight && !isEvening)
+                {
+                    wSleep *= 0.30f;
+                }
             }
 
             if (ActiveMoveDurationMs > 12000.0)

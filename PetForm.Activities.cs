@@ -680,8 +680,9 @@ namespace FrenchiePet
             _justAteTimerMs = 22000.0;
             SpawnHearts(2);
             SpawnEmotion(ParticleKind.HappyStar);
-            // Cozy post-meal nap in his orange bed (85% chance)
-            if (_rng.Next(100) < 85 && _bed != null && !_bed.IsDisposed)
+            // Cozy post-meal nap only when actually tired (or rare light nap when moderately rested)
+            int napChance = _needs.Energy < 65f ? 55 : (_needs.Energy <= 82f ? 15 : 0);
+            if (_bed != null && !_bed.IsDisposed && napChance > 0 && _rng.Next(100) < napChance)
             {
                 EnterState(PetState.GoingToBed);
             }
@@ -1286,13 +1287,24 @@ namespace FrenchiePet
             }
         }
 
+        private void GetTugMouthPosition(out float mouthX, out float mouthY)
+        {
+            float pScale = PhysicsScale;
+            mouthX = _posX + _atlas.ScaledWidth * (_facingRight ? 0.79f : 0.21f);
+            float bob = (_tugPhase == TugPhase.ApproachingCursor && (_frameIndex == 1 || _frameIndex == 3))
+                ? (-1.5f * pScale)
+                : 0f;
+            mouthY = _posY + _atlas.TopPadding + _atlas.SpriteBodyHeight * 0.60f + bob;
+        }
+
         private void PositionTugRope(float endOffsetX, float endOffsetY, float tension01, bool isInviting)
         {
             if (_tugRope == null || _tugRope.IsDisposed) return;
 
             float pScale = PhysicsScale;
-            float mouthX = _posX + _atlas.ScaledWidth * (_facingRight ? 0.76f : 0.24f);
-            float mouthY = _posY + _atlas.TopPadding + _atlas.SpriteBodyHeight * 0.54f;
+            float mouthX;
+            float mouthY;
+            GetTugMouthPosition(out mouthX, out mouthY);
             float defaultDir = _facingRight ? 1f : -1f;
             float endX = mouthX + defaultDir * 44f * pScale + endOffsetX;
             float endY = mouthY + 10f * pScale + endOffsetY;
@@ -1496,8 +1508,9 @@ namespace FrenchiePet
                 _tugDurationMs += dtMs;
                 _tugTensionPhase += dt * 13f;
 
-                float mouthX = _posX + _atlas.ScaledWidth * (_facingRight ? 0.76f : 0.24f);
-                float mouthY = _posY + _atlas.TopPadding + _atlas.SpriteBodyHeight * 0.54f;
+                float mouthX;
+                float mouthY;
+                GetTugMouthPosition(out mouthX, out mouthY);
                 float rawDx = cursor.X - petCenterX;
                 if (Math.Abs(rawDx) > 8f * pScale)
                 {

@@ -44,6 +44,7 @@ namespace FrenchiePet.Tests
             TestPomodoroAutoRepeatAndSessions();
             TestLanguageSwitchingAndTugMidpoint();
             TestDigThroughScreenPhysicsAndProgress();
+            TestEnergeticSleepFrequencyAndActivityDrain();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -942,6 +943,47 @@ namespace FrenchiePet.Tests
 
             System.Drawing.PointF clampedRight = PetForm.ComputeDigThroughDropPosition(2500f, wa, 128, 128, 50f);
             Assert(clampedRight.X == wa.Right - 128 - 24f, "Dig-through drop X clamps at right margin");
+        }
+
+        private static void TestEnergeticSleepFrequencyAndActivityDrain()
+        {
+            PetNeeds energetic = new PetNeeds { Energy = 95f, Hunger = 15f, Loneliness = 15f };
+            Random rngDay = new Random(404);
+            Random rngMorning = new Random(505);
+            bool sawDaySleep = false;
+            bool sawMorningSleep = false;
+            for (int i = 0; i < 200; i++)
+            {
+                if (energetic.PickNextState(PetState.Idle, DayPeriod.Day, rngDay) == PetState.Sleep)
+                {
+                    sawDaySleep = true;
+                }
+                if (energetic.PickNextState(PetState.Idle, DayPeriod.Morning, rngMorning) == PetState.Sleep)
+                {
+                    sawMorningSleep = true;
+                }
+            }
+            Assert(!sawDaySleep, "Energetic pet never picks autonomous Sleep in Day");
+            Assert(!sawMorningSleep, "Energetic pet never picks autonomous Sleep in Morning");
+
+            Random rngEvening = new Random(606);
+            int eveningSleeps = 0;
+            for (int i = 0; i < 300; i++)
+            {
+                if (energetic.PickNextState(PetState.Idle, DayPeriod.Evening, rngEvening) == PetState.Sleep)
+                {
+                    eveningSleeps++;
+                }
+            }
+            Assert(eveningSleeps < 60, "Energetic pet in Evening picks Sleep less than 20% of the time");
+
+            PetNeeds digging = new PetNeeds { Energy = 80f, RestDurationMs = 1000.0 };
+            digging.Update(PetState.Digging, false, false, 1.0f, 1000.0);
+            Assert(digging.Energy < 80f && digging.RestDurationMs == 0.0, "Digging drains energy and resets RestDurationMs");
+
+            PetNeeds goingToBed = new PetNeeds { Energy = 80f, RestDurationMs = 1000.0 };
+            goingToBed.Update(PetState.GoingToBed, false, false, 1.0f, 1000.0);
+            Assert(goingToBed.Energy < 80f && goingToBed.RestDurationMs == 0.0, "GoingToBed drains energy and resets RestDurationMs");
         }
     }
 }

@@ -112,6 +112,8 @@ namespace FrenchiePet
                     MarkUserNightInteraction();
                     SetForcedSleep(false);
                     ReleaseCarriedToy();
+                    ReleaseTugRope();
+                    if (_laserActive || _laserMenuRequested) DeactivateLaserMode();
                     ReleaseBedOccupancy();
                     ReleaseFoodBowlOccupancy();
                     _perchedWindow = IntPtr.Zero;
@@ -120,9 +122,7 @@ namespace FrenchiePet
                     {
                         SpawnEmotion(ParticleKind.Grumpy);
                     }
-                    _state = PetState.Dragging;
-                    _velX = 0f;
-                    _velY = 0f;
+                    EnterState(PetState.Dragging);
                     _frameIndex = 2;
                     ClearParticlesOfKind(ParticleKind.SleepBubble);
                     _dizzyPendingAfterDrag = false;
@@ -271,6 +271,7 @@ namespace FrenchiePet
                 _petTravelPx = 0f;
                 _lastPetRewardTime = now;
                 _sleepingFromAfk = false;
+                MarkUserNightInteraction();
                 _stubbornTimerMs = 0;
                 _settings.PetsCount++;
                 _needs.OnSocialInteraction(28f + _settings.GetBondLevel() * 12f);
@@ -459,6 +460,10 @@ namespace FrenchiePet
                     SetSquash(1.16f, 0.84f);
                     SpawnSnoutPuff(true);
                     SpawnEmotion(ParticleKind.Exclamation);
+                    if (_state == PetState.Sleep || _state == PetState.GoingToBed)
+                    {
+                        EnterState(PetState.Sit);
+                    }
                 }
                 else if (relY < 0.28f)
                 {
@@ -468,6 +473,10 @@ namespace FrenchiePet
                     SetSquash(0.92f, 1.08f);
                     _facingRight = !_facingRight;
                     SpawnEmotion(ParticleKind.Question);
+                    if (_state == PetState.Sleep || _state == PetState.GoingToBed)
+                    {
+                        EnterState(PetState.Sit);
+                    }
                 }
                 else
                 {

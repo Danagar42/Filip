@@ -632,12 +632,13 @@ namespace FrenchiePet
             ToyProp pendingToy = FindPendingFetchToy();
             if (!_sleepingFromAfk && !_forcedSleep && _perchedWindow == IntPtr.Zero && _state != PetState.Jump && _foodBowl != null && !_foodBowl.IsDisposed && _foodBowl.FoodLevel > 0)
             {
+                if (_sleepingFromNight) MarkUserNightInteraction();
                 ReleaseBedOccupancy();
                 SpawnEmotion(ParticleKind.Exclamation);
                 EnterState(PetState.Eating);
                 return;
             }
-            if (!_sleepingFromAfk && !_forcedSleep && _perchedWindow == IntPtr.Zero && _state != PetState.Jump && HasGroundedCrumb())
+            if (!_sleepingFromAfk && !_forcedSleep && !_sleepingFromNight && _perchedWindow == IntPtr.Zero && _state != PetState.Jump && HasGroundedCrumb())
             {
                 ReleaseBedOccupancy();
                 EnterState(PetState.CleaningCrumbs);
@@ -645,10 +646,11 @@ namespace FrenchiePet
             }
             if (!_sleepingFromAfk && !_forcedSleep && _perchedWindow == IntPtr.Zero && _state != PetState.Jump && pendingToy != null)
             {
+                if (_sleepingFromNight) MarkUserNightInteraction();
                 StartFetch(pendingToy);
                 return;
             }
-            if (!_sleepingFromAfk && !_forcedSleep && _perchedWindow == IntPtr.Zero && _state != PetState.Jump && TryPlayBalloonVolleyball(dt, wa, groundY))
+            if (!_sleepingFromAfk && !_forcedSleep && !_sleepingFromNight && _perchedWindow == IntPtr.Zero && _state != PetState.Jump && TryPlayBalloonVolleyball(dt, wa, groundY))
             {
                 return;
             }
@@ -684,13 +686,13 @@ namespace FrenchiePet
             if (_stateTimerMs <= 0)
             {
                 _needs.HeatExertion = 0.2f;
-                if (_perchedWindow == IntPtr.Zero && _rng.Next(100) < 35)
+                if (_perchedWindow == IntPtr.Zero && _needs.Energy < 55f && _rng.Next(100) < 35)
                 {
                     EnterSleepOrGoToBed();
                 }
                 else
                 {
-                    EnterState(PetState.Idle);
+                    EnterState(_needs.Energy < 75f ? PetState.Sit : PetState.Idle);
                 }
             }
         }
@@ -789,8 +791,9 @@ namespace FrenchiePet
                 SpawnEmotion(ParticleKind.Exclamation);
                 if (_state == PetState.Idle || _state == PetState.Sit)
                 {
-                    _velY = -220f * PhysicsScale;
                     EnterState(PetState.Jump);
+                    _jumpWindupMs = 0;
+                    _velY = -220f * PhysicsScale;
                 }
             }
             else if (localNow.DayOfWeek == DayOfWeek.Monday && (hour > 8 || (hour == 8 && minute >= 0)) && (hour < 10 || (hour == 10 && minute <= 30)) && _lastMondaySleepyDate != today)
@@ -1057,7 +1060,8 @@ namespace FrenchiePet
                     }
                     if (_state != PetState.Sit && _state != PetState.Sleep)
                     {
-                        EnterState(_rng.Next(2) == 0 ? PetState.Sit : PetState.Sleep);
+                        bool shouldNap = _needs.Energy <= 65f && _rng.Next(100) < 35;
+                        EnterState(shouldNap ? PetState.Sleep : PetState.Sit);
                     }
                     return true;
                 }
@@ -1684,6 +1688,7 @@ namespace FrenchiePet
 
         internal void OnExitSleepState()
         {
+            _sleepingFromNight = false;
             ReleaseBedOccupancy();
             ClearParticlesOfKind(ParticleKind.SleepBubble);
         }
@@ -2626,7 +2631,7 @@ namespace FrenchiePet
                 (_state == PetState.Idle || _state == PetState.Walk || _state == PetState.Sit || _state == PetState.Play))
             {
                 _typingReactionCooldownMs = 60000.0;
-                if (_bed != null && !_bed.IsDisposed)
+                if (_needs.Energy < 50f && _bed != null && !_bed.IsDisposed)
                 {
                     EnterState(PetState.GoingToBed);
                 }
