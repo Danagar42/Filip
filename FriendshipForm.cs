@@ -52,10 +52,10 @@ namespace FrenchiePet
                 Icon = appIcon;
             }
 
-            Font titleFont = new Font("Segoe UI", 14f, FontStyle.Bold);
-            Font boldFont = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            Font bodyFont = new Font("Segoe UI", 9.2f, FontStyle.Regular);
-            Font btnFont = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            Font titleFont = new Font("Segoe UI", SettingsForm.ComputePixelFontSize(14f, dpi), FontStyle.Bold, GraphicsUnit.Pixel);
+            Font boldFont = new Font("Segoe UI", SettingsForm.ComputePixelFontSize(9.5f, dpi), FontStyle.Bold, GraphicsUnit.Pixel);
+            Font bodyFont = new Font("Segoe UI", SettingsForm.ComputePixelFontSize(9.2f, dpi), FontStyle.Regular, GraphicsUnit.Pixel);
+            Font btnFont = new Font("Segoe UI", SettingsForm.ComputePixelFontSize(9.5f, dpi), FontStyle.Bold, GraphicsUnit.Pixel);
             _ownedFonts.Add(titleFont);
             _ownedFonts.Add(boldFont);
             _ownedFonts.Add(bodyFont);

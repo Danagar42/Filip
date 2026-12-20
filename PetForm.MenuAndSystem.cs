@@ -319,14 +319,14 @@ namespace FrenchiePet
             menu.Items.Add(new ToolStripSeparator());
 
             ToolStripMenuItem pomodoroMenu = new ToolStripMenuItem(Strings.MenuPomodoro);
-            pomodoroMenu.DropDownItems.Add(Strings.MenuPomodoro25, null, delegate { StartPomodoro(25, 5, _settings.PomodoroAutoRepeat); });
-            pomodoroMenu.DropDownItems.Add(Strings.MenuPomodoro50, null, delegate { StartPomodoro(50, 10, _settings.PomodoroAutoRepeat); });
+            pomodoroMenu.DropDownItems.Add(Strings.MenuPomodoro25, null, delegate { StartPomodoro(25, 5, _settings.PomodoroAutoRepeat, false); });
+            pomodoroMenu.DropDownItems.Add(Strings.MenuPomodoro50, null, delegate { StartPomodoro(50, 10, _settings.PomodoroAutoRepeat, false); });
             if (_settings.PomodoroWorkMinutes != 25 && _settings.PomodoroWorkMinutes != 50)
             {
                 pomodoroMenu.DropDownItems.Add(
                     Strings.FormatPomodoroCustom(_settings.PomodoroWorkMinutes, _settings.PomodoroBreakMinutes),
                     null,
-                    delegate { StartPomodoro(_settings.PomodoroWorkMinutes, _settings.PomodoroBreakMinutes, _settings.PomodoroAutoRepeat); });
+                    delegate { StartPomodoro(_settings.PomodoroWorkMinutes, _settings.PomodoroBreakMinutes, _settings.PomodoroAutoRepeat, false); });
             }
             _pomodoroStopItem = new ToolStripMenuItem(Strings.MenuPomodoroStop, null, delegate { StopPomodoro(); });
             _pomodoroStopItem.Enabled = false;
@@ -793,15 +793,28 @@ namespace FrenchiePet
             _laserEscHotkeyRegistered = false;
         }
 
+        internal static bool ShouldPersistPomodoroDuration(bool fromCustomSettings)
+        {
+            return fromCustomSettings;
+        }
+
         private void StartPomodoro(int workMinutes, int breakMinutes)
         {
-            StartPomodoro(workMinutes, breakMinutes, _settings.PomodoroAutoRepeat);
+            StartPomodoro(workMinutes, breakMinutes, _settings.PomodoroAutoRepeat, true);
         }
 
         private void StartPomodoro(int workMinutes, int breakMinutes, bool autoRepeat)
         {
-            _settings.PomodoroWorkMinutes = workMinutes;
-            _settings.PomodoroBreakMinutes = breakMinutes;
+            StartPomodoro(workMinutes, breakMinutes, autoRepeat, true);
+        }
+
+        private void StartPomodoro(int workMinutes, int breakMinutes, bool autoRepeat, bool persistCustomDuration)
+        {
+            if (ShouldPersistPomodoroDuration(persistCustomDuration))
+            {
+                _settings.PomodoroWorkMinutes = workMinutes;
+                _settings.PomodoroBreakMinutes = breakMinutes;
+            }
             _settings.PomodoroAutoRepeat = autoRepeat;
             _settings.Save();
 
@@ -846,8 +859,9 @@ namespace FrenchiePet
                 WakeUpFromQuietSleep();
                 if (!_pausedForFullscreen && !_temporarilyHidden)
                 {
-                    _velY = -280f * PhysicsScale;
                     EnterState(PetState.Jump);
+                    _jumpWindupMs = 0;
+                    _velY = -280f * PhysicsScale;
                     SpawnHearts(4);
                 }
                 ShowTrayBalloon(Strings.FormatPomodoroWorkDone(_pomodoro.BreakMinutes));
@@ -1000,11 +1014,59 @@ namespace FrenchiePet
             _settingsForm.Show();
         }
 
+        private void SyncMenuRuntimeState()
+        {
+            if (_quietSleepMenuItem != null)
+            {
+                _quietSleepMenuItem.Checked = _forcedSleep;
+                _quietSleepMenuItem.Text = _forcedSleep ? Strings.MenuWakeUp : Strings.MenuQuietSleep;
+            }
+            if (_chaseMenuItem != null) _chaseMenuItem.Checked = _chaseCursor;
+            if (_laserMenuItem != null) _laserMenuItem.Checked = _laserMenuRequested || _laserActive;
+            if (_umbrellaMenuItem != null)
+            {
+                _updatingUmbrellaMenu = true;
+                try
+                {
+                    _umbrellaMenuItem.Checked = (_umbrella != null && !_umbrella.IsDisposed && _umbrella.Visible);
+                }
+                finally
+                {
+                    _updatingUmbrellaMenu = false;
+                }
+            }
+            if (_pomodoroStopItem != null) _pomodoroStopItem.Enabled = _pomodoro.IsActive;
+            if (_hideShowNowItem != null) _hideShowNowItem.Enabled = _temporarilyHidden;
+        }
+
+        private void RebuildContextMenu()
+        {
+            ContextMenuStrip oldMenu = _menu;
+            _menu = BuildContextMenu();
+            if (_trayIcon != null)
+            {
+                _trayIcon.ContextMenuStrip = _menu;
+            }
+            if (oldMenu != null)
+            {
+                oldMenu.Dispose();
+            }
+            SyncMenuRuntimeState();
+            UpdateMoodStatusText();
+        }
+
+        private int _lastMenuPomodoroWorkMinutes = -1;
+        private int _lastMenuPomodoroBreakMinutes = -1;
+
         private void ApplySettingsFromDialog(bool weatherLocationChanged)
         {
             bool prevEnglish = Strings.UseEnglish;
             Strings.ApplyLanguage(_settings.Language);
             bool languageChanged = (prevEnglish != Strings.UseEnglish);
+            bool pomodoroDurationChanged = (_lastMenuPomodoroWorkMinutes != _settings.PomodoroWorkMinutes)
+                || (_lastMenuPomodoroBreakMinutes != _settings.PomodoroBreakMinutes);
+            _lastMenuPomodoroWorkMinutes = _settings.PomodoroWorkMinutes;
+            _lastMenuPomodoroBreakMinutes = _settings.PomodoroBreakMinutes;
 
             _autonomousLife = _settings.AutonomousLife;
             _reducedMotion = _settings.ReducedMotion;
@@ -1085,19 +1147,9 @@ namespace FrenchiePet
             _pomodoro.AutoRepeat = _settings.PomodoroAutoRepeat;
             _settings.Save();
 
-            if (languageChanged)
+            if (languageChanged || pomodoroDurationChanged)
             {
-                ContextMenuStrip oldMenu = _menu;
-                _menu = BuildContextMenu();
-                if (_trayIcon != null)
-                {
-                    _trayIcon.ContextMenuStrip = _menu;
-                }
-                if (oldMenu != null)
-                {
-                    oldMenu.Dispose();
-                }
-                UpdateMoodStatusText();
+                RebuildContextMenu();
             }
         }
     }

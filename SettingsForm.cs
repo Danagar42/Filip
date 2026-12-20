@@ -119,9 +119,9 @@ namespace FrenchiePet
             ClientSize = new Size(formW, formH);
             Text = Strings.UseEnglish ? "Mini Filip Preferences" : "Параметри Міні Філіпа";
 
-            Font uiFont = new Font("Segoe UI", 9.2f, FontStyle.Regular);
-            Font boldFont = new Font("Segoe UI", 9.4f, FontStyle.Bold);
-            Font navFont = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+            Font uiFont = new Font("Segoe UI", ComputePixelFontSize(9.2f, dpi), FontStyle.Regular, GraphicsUnit.Pixel);
+            Font boldFont = new Font("Segoe UI", ComputePixelFontSize(9.4f, dpi), FontStyle.Bold, GraphicsUnit.Pixel);
+            Font navFont = new Font("Segoe UI", ComputePixelFontSize(8.8f, dpi), FontStyle.Bold, GraphicsUnit.Pixel);
             _ownedFonts.Add(uiFont);
             _ownedFonts.Add(boldFont);
             _ownedFonts.Add(navFont);
@@ -379,6 +379,15 @@ namespace FrenchiePet
             _txtCityQuery = new TextBox();
             _txtCityQuery.Location = new Point(cx, cy);
             _txtCityQuery.Size = new Size(cw - ScalePx(108, dpi), ScalePx(28, dpi));
+            _txtCityQuery.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    e.SuppressKeyPress = true;
+                    e.Handled = true;
+                    OnSearchCityClicked(this, EventArgs.Empty);
+                }
+            };
             card.Controls.Add(_txtCityQuery);
 
             _btnSearchCity = CreateSoftButton(Strings.UseEnglish ? "Search" : "Знайти", ScalePx(100, dpi), ScalePx(28, dpi));
@@ -750,6 +759,12 @@ namespace FrenchiePet
             {
                 AppLogger.Warn("Settings", "Failed to open log directory: " + ex.Message);
             }
+        }
+
+        internal static float ComputePixelFontSize(float ptSize, float dpi)
+        {
+            float scale = dpi < 1.0f ? 1.0f : dpi;
+            return ptSize * scale * 96f / 72f;
         }
 
         private static int ScalePx(int px, float dpi)

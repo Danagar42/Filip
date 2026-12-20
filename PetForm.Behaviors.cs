@@ -2263,10 +2263,10 @@ namespace FrenchiePet
                         _posX, wa, _atlas.ScaledWidth, _atlas.ScaledHeight, _rng.Next(-22, 23) * pScale);
                     _posX = dropPos.X;
                     _posY = dropPos.Y;
-                    _velX = (_facingRight ? 1f : -1f) * 28f * pScale;
-                    _velY = 95f * pScale;
                     _perchedWindow = IntPtr.Zero;
                     EnterState(PetState.Falling);
+                    _velX = (_facingRight ? 1f : -1f) * 28f * pScale;
+                    _velY = 95f * pScale;
                     _frameIndex = 2;
                     SpawnEmotion(ParticleKind.Exclamation);
                     SpawnSparks(5, 0.50f, 0.45f);

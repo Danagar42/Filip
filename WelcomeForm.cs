@@ -48,7 +48,7 @@ namespace FrenchiePet
             Label title = new Label();
             title.AutoSize = true;
             title.MaximumSize = new Size(contentW, 0);
-            Font titleFont = new Font("Segoe UI", 15f, FontStyle.Bold);
+            Font titleFont = new Font("Segoe UI", SettingsForm.ComputePixelFontSize(15f, dpi), FontStyle.Bold, GraphicsUnit.Pixel);
             _ownedFonts.Add(titleFont);
             title.Font = titleFont;
             title.ForeColor = InkDark;
@@ -60,7 +60,7 @@ namespace FrenchiePet
             Label subtitle = new Label();
             subtitle.AutoSize = true;
             subtitle.MaximumSize = new Size(contentW, 0);
-            Font subtitleFont = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+            Font subtitleFont = new Font("Segoe UI", SettingsForm.ComputePixelFontSize(9.5f, dpi), FontStyle.Regular, GraphicsUnit.Pixel);
             _ownedFonts.Add(subtitleFont);
             subtitle.Font = subtitleFont;
             subtitle.ForeColor = InkMuted;
@@ -100,7 +100,7 @@ namespace FrenchiePet
                     { "Не заважає", "сам ховається у повноекранних відео та іграх, дрімає під час дзвінків і засинає, коли відходиш від ПК" }
                 };
 
-            Font bodyFont = new Font("Segoe UI", 9.2f, FontStyle.Regular);
+            Font bodyFont = new Font("Segoe UI", SettingsForm.ComputePixelFontSize(9.2f, dpi), FontStyle.Regular, GraphicsUnit.Pixel);
             _ownedFonts.Add(bodyFont);
 
             WarmCardPanel tipsCard = new WarmCardPanel(ScalePx(12, dpi), CardBg, CardBorder);
@@ -129,7 +129,7 @@ namespace FrenchiePet
 
             Button okBtn = new Button();
             okBtn.Text = Strings.UseEnglish ? "Got it!" : "Зрозуміло!";
-            Font btnFont = new Font("Segoe UI", 10f, FontStyle.Bold);
+            Font btnFont = new Font("Segoe UI", SettingsForm.ComputePixelFontSize(10f, dpi), FontStyle.Bold, GraphicsUnit.Pixel);
             _ownedFonts.Add(btnFont);
             okBtn.Font = btnFont;
             okBtn.Size = new Size(btnW, btnH);

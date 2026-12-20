@@ -45,6 +45,7 @@ namespace FrenchiePet.Tests
             TestLanguageSwitchingAndTugMidpoint();
             TestDigThroughScreenPhysicsAndProgress();
             TestEnergeticSleepFrequencyAndActivityDrain();
+            TestPomodoroCustomDurationPreservedAndDpiFontScale();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -984,6 +985,19 @@ namespace FrenchiePet.Tests
             PetNeeds goingToBed = new PetNeeds { Energy = 80f, RestDurationMs = 1000.0 };
             goingToBed.Update(PetState.GoingToBed, false, false, 1.0f, 1000.0);
             Assert(goingToBed.Energy < 80f && goingToBed.RestDurationMs == 0.0, "GoingToBed drains energy and resets RestDurationMs");
+        }
+
+        private static void TestPomodoroCustomDurationPreservedAndDpiFontScale()
+        {
+            Assert(!PetForm.ShouldPersistPomodoroDuration(false), "Quick preset Pomodoro does not overwrite custom duration");
+            Assert(PetForm.ShouldPersistPomodoroDuration(true), "Settings-started Pomodoro persists custom duration");
+
+            float expected = 9.2f * 1.5f * 96f / 72f;
+            float actual = SettingsForm.ComputePixelFontSize(9.2f, 1.5f);
+            Assert(Math.Abs(actual - expected) < 0.05f, "ComputePixelFontSize scales pt to px accurately for 150% DPI");
+
+            float clamped = SettingsForm.ComputePixelFontSize(10f, 0.5f);
+            Assert(Math.Abs(clamped - (10f * 96f / 72f)) < 0.05f, "ComputePixelFontSize clamps dpi below 1.0");
         }
     }
 }
