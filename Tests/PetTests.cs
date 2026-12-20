@@ -47,6 +47,7 @@ namespace FrenchiePet.Tests
             TestEnergeticSleepFrequencyAndActivityDrain();
             TestPomodoroCustomDurationPreservedAndDpiFontScale();
             TestWeatherAutoCoordsTtlAndWindParsing();
+            TestThrowVelocityDpiAndPollingRateInvariant();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -1016,6 +1017,22 @@ namespace FrenchiePet.Tests
             string legacyJson = "{\"current\":{\"temperature_2m\":18.0,\"weather_code\":0}}";
             WeatherSnapshot legacySnap = WeatherService.ParseOpenMeteoJson(legacyJson, "Lviv");
             Assert(legacySnap != null && legacySnap.IsValid && legacySnap.WindSpeedKmh == 0.0 && legacySnap.IsDay, "ParseOpenMeteoJson defaults wind=0 and is_day=true when omitted");
+        }
+
+        private static void TestThrowVelocityDpiAndPollingRateInvariant()
+        {
+            float vxFast, vyFast, vxSlow, vySlow;
+            LayeredPropForm.ComputeThrowVelocity(8, 0, 0.008, 0f, 0f, 1.0f, out vxFast, out vyFast);
+            LayeredPropForm.ComputeThrowVelocity(16, 0, 0.016, 0f, 0f, 1.0f, out vxSlow, out vySlow);
+            Assert(Math.Abs(vxFast - vxSlow) < 1.0f && vxFast > 500f, "ComputeThrowVelocity is polling-rate invariant");
+
+            float vx1, vy1, vx2, vy2;
+            LayeredPropForm.ComputeThrowVelocity(80, 0, 0.016, 0f, 0f, 1.0f, out vx1, out vy1);
+            LayeredPropForm.ComputeThrowVelocity(80, 0, 0.016, 0f, 0f, 2.0f, out vx2, out vy2);
+            Assert(Math.Abs(vx1 - 950f) < 1.0f && Math.Abs(vx2 - 1900f) < 1.0f, "ComputeThrowVelocity caps scale with physicsScale");
+
+            Assert(AutoUpdater.CanWriteToDirectory(Path.GetTempPath()), "AutoUpdater.CanWriteToDirectory returns true for temp path");
+            Assert(!AutoUpdater.CanWriteToDirectory(Path.Combine(Path.GetTempPath(), "nonexistent_" + Guid.NewGuid().ToString("N"))), "AutoUpdater.CanWriteToDirectory returns false for missing dir");
         }
     }
 }

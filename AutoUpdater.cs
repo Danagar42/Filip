@@ -177,6 +177,17 @@ namespace FrenchiePet
                         return;
                     }
 
+                    if (!CanWriteToDirectory(exeDir))
+                    {
+                        AppLogger.Warn("Updater", "Target directory is not writable; skipping auto-update: " + (exeDir ?? "(null)"));
+                        try { File.Delete(tempUpdaterPath); } catch { }
+                        if (isManual && onNotify != null)
+                        {
+                            onNotify(Strings.UpdateFailed);
+                        }
+                        return;
+                    }
+
                     SavePendingUpdateNotes(manifest);
 
                     int pid = Process.GetCurrentProcess().Id;
@@ -217,6 +228,26 @@ namespace FrenchiePet
 
             worker.IsBackground = true;
             worker.Start();
+        }
+
+        internal static bool CanWriteToDirectory(string dirPath)
+        {
+            if (string.IsNullOrEmpty(dirPath)) return false;
+            try
+            {
+                if (!Directory.Exists(dirPath)) return false;
+                string probe = Path.Combine(dirPath, ".minifilip_write_probe_" + Guid.NewGuid().ToString("N"));
+                using (FileStream fs = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    fs.WriteByte(0);
+                }
+                File.Delete(probe);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         internal static void ApplyUpdateAndRestart(int parentPid, string targetExePath)
@@ -267,6 +298,13 @@ namespace FrenchiePet
                 if (copied && File.Exists(targetExePath))
                 {
                     ProcessStartInfo psi = new ProcessStartInfo(targetExePath, "--updated");
+                    psi.UseShellExecute = false;
+                    Process.Start(psi);
+                }
+                else if (File.Exists(targetExePath))
+                {
+                    AppLogger.Warn("Updater", "Update copy failed; relaunching existing executable.");
+                    ProcessStartInfo psi = new ProcessStartInfo(targetExePath, "--no-update");
                     psi.UseShellExecute = false;
                     Process.Start(psi);
                 }

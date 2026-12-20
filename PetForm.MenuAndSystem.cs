@@ -779,7 +779,7 @@ namespace FrenchiePet
             _laserEscHotkeyRegistered = NativeMethods.RegisterHotKey(
                 Handle,
                 HotkeyLaserEscId,
-                NativeMethods.MOD_NOREPEAT,
+                NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT,
                 VkEscape);
         }
 

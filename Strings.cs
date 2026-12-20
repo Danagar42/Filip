@@ -113,7 +113,7 @@ namespace FrenchiePet
 
         public static string MenuLaserPointer
         {
-            get { return UseEnglish ? "Laser Pointer (Esc to stop)" : "Лазерна указка (Esc — вимк.)"; }
+            get { return UseEnglish ? "Laser Pointer (Ctrl+Alt+Esc)" : "Лазерна указка (Ctrl+Alt+Esc)"; }
         }
 
         public static string MenuTugOfWar

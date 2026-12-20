@@ -44,6 +44,21 @@ namespace FrenchiePet
         protected Point MouseDownScreen;
         protected Point DragOffset;
         protected Point PrevDragScreen;
+        protected float PropScale = 1.0f;
+        private DateTime _lastDragSampleUtc = DateTime.MinValue;
+
+        internal static void ComputeThrowVelocity(int dx, int dy, double dtSec, float prevVx, float prevVy, float physicsScale, out float outVx, out float outVy)
+        {
+            double dt = dtSec;
+            if (dt < 0.008) dt = 0.008;
+            if (dt > 0.05) dt = 0.05;
+            float scale = physicsScale < 0.5f ? 0.5f : physicsScale;
+            float cap = 950f * scale;
+            float instVx = (float)(dx / dt);
+            float instVy = (float)(dy / dt);
+            outVx = Clamp(prevVx * 0.4f + instVx * 0.6f, -cap, cap);
+            outVy = Clamp(prevVy * 0.4f + instVy * 0.6f, -cap, cap);
+        }
 
         protected LayeredPropForm()
         {
@@ -194,6 +209,7 @@ namespace FrenchiePet
             IsDragging = false;
             MouseDownScreen = Cursor.Position;
             PrevDragScreen = MouseDownScreen;
+            _lastDragSampleUtc = DateTime.UtcNow;
             DragOffset = new Point(MouseDownScreen.X - (int)Math.Round(PosX), MouseDownScreen.Y - (int)Math.Round(PosY));
             Capture = true;
             OnGrabStarted();
@@ -219,11 +235,17 @@ namespace FrenchiePet
 
             if (IsDragging && !SuppressDefaultDrag)
             {
-                float throwVx = (cur.X - PrevDragScreen.X) * 28f;
-                float throwVy = (cur.Y - PrevDragScreen.Y) * 28f;
-                VelX = Clamp(VelX * 0.4f + throwVx * 0.6f, -950f, 950f);
-                VelY = Clamp(VelY * 0.4f + throwVy * 0.6f, -950f, 950f);
+                DateTime nowUtc = DateTime.UtcNow;
+                double dtSec = (_lastDragSampleUtc != DateTime.MinValue)
+                    ? (nowUtc - _lastDragSampleUtc).TotalSeconds
+                    : 0.016;
+                float newVx;
+                float newVy;
+                ComputeThrowVelocity(cur.X - PrevDragScreen.X, cur.Y - PrevDragScreen.Y, dtSec, VelX, VelY, PropScale, out newVx, out newVy);
+                VelX = newVx;
+                VelY = newVy;
                 PrevDragScreen = cur;
+                _lastDragSampleUtc = nowUtc;
 
                 Rectangle virt = SystemInformation.VirtualScreen;
                 PosX = Clamp(cur.X - DragOffset.X, virt.Left, virt.Right - _bmpWidth);
@@ -413,7 +435,8 @@ namespace FrenchiePet
 
         public void RebuildGraphic(float scale)
         {
-            int px = Math.Max(2, (int)Math.Round(3f * scale));
+            PropScale = scale < 0.5f ? 0.5f : scale;
+            int px = Math.Max(2, (int)Math.Round(3f * PropScale));
             int w = 13 * px;
             int h = 19 * px;
 
@@ -511,7 +534,7 @@ namespace FrenchiePet
                 AutonomousBoopsLeft = 3;
             }
             Random rng = new Random(Guid.NewGuid().GetHashCode());
-            BoopUp((float)(rng.Next(-120, 121)), -260f);
+            BoopUp((float)(rng.Next(-120, 121)) * PropScale, -260f * PropScale);
         }
 
         protected override void OnPropRightClicked()
@@ -602,7 +625,8 @@ namespace FrenchiePet
 
         public void RebuildGraphic(float scale)
         {
-            int px = Math.Max(2, (int)Math.Round(1.8f * scale));
+            PropScale = scale < 0.5f ? 0.5f : scale;
+            int px = Math.Max(2, (int)Math.Round(1.8f * PropScale));
             string[] art;
             if (Kind == ToyKind.Ball)
             {
@@ -715,7 +739,7 @@ namespace FrenchiePet
         {
             if (IsCarried) return;
             Random rng = new Random(Guid.NewGuid().GetHashCode());
-            Kick((float)rng.Next(-220, 221), -280f);
+            Kick((float)rng.Next(-220, 221) * PropScale, -280f * PropScale);
             PendingFetch = true;
             UntouchedSeconds = 0f;
             if (ToyThrown != null)
@@ -1439,7 +1463,8 @@ namespace FrenchiePet
 
         public void RebuildGraphic(float scale)
         {
-            int px = Math.Max(2, (int)Math.Round(3f * scale));
+            PropScale = scale < 0.5f ? 0.5f : scale;
+            int px = Math.Max(2, (int)Math.Round(3f * PropScale));
             int cols = 28;
             int rows = 8;
 
@@ -2309,8 +2334,8 @@ namespace FrenchiePet
 
                 using (Font f = new Font("Segoe UI", 8.5f * s, FontStyle.Bold, GraphicsUnit.Point))
                 using (SolidBrush ink = new SolidBrush(Color.FromArgb(255, 58, 42, 34)))
+                using (StringFormat sf = new StringFormat())
                 {
-                    StringFormat sf = new StringFormat();
                     sf.Alignment = StringAlignment.Center;
                     sf.LineAlignment = StringAlignment.Center;
                     g.DrawString(title, f, ink, new RectangleF(4 * s, 2 * s, w - 8 * s, 21 * s), sf);
