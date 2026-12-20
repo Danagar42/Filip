@@ -50,6 +50,7 @@ namespace FrenchiePet.Tests
             TestThrowVelocityDpiAndPollingRateInvariant();
             TestAdaptiveTickInterval();
             TestWindDriftAndRelativePropPosition();
+            TestUserRoutineLearningAndTriggers();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -116,7 +117,7 @@ namespace FrenchiePet.Tests
             for (int i = 0; i < 20; i++)
             {
                 PetState next = needs.PickNextState(PetState.Sleep, false, rng);
-                Assert(next == PetState.Stretch || next == PetState.Idle, "Sleep wakes only to Stretch or Idle");
+                Assert(next == PetState.Stretch || next == PetState.Yawn || next == PetState.Idle, "Sleep wakes only to Stretch, Yawn, or Idle");
             }
         }
 
@@ -129,7 +130,7 @@ namespace FrenchiePet.Tests
                 Assert(File.Exists(tmp), "AnimationManifest.SaveDefaultIfMissing writes file");
                 AnimationManifest loaded = AnimationManifest.LoadDefaultOrFromDisk(tmp);
                 AnimationClipDef idle = loaded.GetClip("Idle");
-                Assert(loaded.Rows == 15, "AnimationManifest has 15 rows");
+                Assert(loaded.Rows == 18, "AnimationManifest has 18 rows");
                 Assert(idle.Row == 0 && idle.GetFrameDurationMs(0) == 1400.0 && idle.GetFrameDurationMs(2) == 90.0, "AnimationManifest Idle clip preserved");
                 Assert(loaded.GetClip("EatingBite").Row == 8, "EatingBite uses row 8");
                 Assert(loaded.GetClip("Panting").Row == 9, "Panting uses row 9");
@@ -139,6 +140,9 @@ namespace FrenchiePet.Tests
                 Assert(loaded.GetClip("SleepFloor").Row == 12, "SleepFloor uses row 12");
                 Assert(loaded.GetClip("Digging").Row == 13, "Digging uses row 13");
                 Assert(loaded.GetClip("Sniffing").Row == 14, "Sniffing uses row 14");
+                Assert(loaded.GetClip("Yawn").Row == 15 && !loaded.GetClip("Yawn").Loop, "Yawn uses non-looping row 15");
+                Assert(loaded.GetClip("EarScratch").Row == 16 && loaded.GetClip("EarScratch").Loop, "EarScratch uses looping row 16");
+                Assert(loaded.GetClip("BellyRoll").Row == 17 && loaded.GetClip("BellyRoll").Loop, "BellyRoll uses looping row 17");
                 Assert(loaded.GetClip("CuriousArrived").Row == 3 && loaded.GetClip("GreetingArrived").Row == 3, "CuriousArrived and GreetingArrived use row 3");
             }
             finally
@@ -1065,6 +1069,26 @@ namespace FrenchiePet.Tests
             Assert(Math.Abs(legacy - 300f) < 0.5f, "ResolvePropX falls back to legacy absolute X");
             float fallback = PetForm.ResolvePropX(-1f, int.MinValue, wa, 100, 120f);
             Assert(Math.Abs(fallback - 120f) < 0.5f, "ResolvePropX falls back to default X when unset");
+        }
+
+        private static void TestUserRoutineLearningAndTriggers()
+        {
+            PetSettings s = new PetSettings();
+            DateTime d1 = new DateTime(2026, 12, 1, 9, 0, 0);
+            Assert(UserRoutineTracker.RecordArrival(d1, s), "First arrival recorded");
+            Assert(!UserRoutineTracker.RecordArrival(d1.AddMinutes(30), s), "Duplicate same-day arrival ignored");
+            Assert(!UserRoutineTracker.IsNearUsualArrival(d1, s), "Not enough samples before 3 days");
+
+            Assert(UserRoutineTracker.RecordArrival(new DateTime(2026, 12, 2, 9, 10, 0), s), "Second arrival recorded");
+            Assert(UserRoutineTracker.RecordArrival(new DateTime(2026, 12, 3, 9, 5, 0), s), "Third arrival recorded");
+            Assert(UserRoutineTracker.IsNearUsualArrival(new DateTime(2026, 12, 4, 9, 12, 0), s), "Detects usual arrival window");
+            Assert(!UserRoutineTracker.IsNearUsualArrival(new DateTime(2026, 12, 4, 11, 30, 0), s), "Rejects arrival far from usual time");
+
+            Assert(UserRoutineTracker.RecordLunchActivity(new DateTime(2026, 12, 1, 13, 30, 0), s), "First lunch recorded");
+            Assert(UserRoutineTracker.RecordLunchActivity(new DateTime(2026, 12, 2, 13, 20, 0), s), "Second lunch recorded");
+            Assert(UserRoutineTracker.RecordLunchActivity(new DateTime(2026, 12, 3, 13, 25, 0), s), "Third lunch recorded");
+            Assert(UserRoutineTracker.IsNearUsualLunch(new DateTime(2026, 12, 4, 13, 28, 0), s), "Detects usual lunch window");
+            Assert(!UserRoutineTracker.IsNearUsualLunch(new DateTime(2026, 12, 4, 15, 0, 0), s), "Rejects lunch far from usual time");
         }
     }
 }

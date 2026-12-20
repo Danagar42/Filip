@@ -348,6 +348,14 @@ namespace FrenchiePet
                 _settings.FirstMetUtc = DateTime.UtcNow.ToString("O");
                 _settings.Save();
             }
+            if (UserRoutineTracker.RecordArrival(DateTime.Now, _settings))
+            {
+                _settings.Save();
+            }
+            if (UserRoutineTracker.IsNearUsualArrival(DateTime.Now, _settings))
+            {
+                _isLongReunion = true;
+            }
             _needs.LoadFromSettings(_settings);
             if (!string.IsNullOrEmpty(_settings.LastSeenUtc))
             {

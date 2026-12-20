@@ -376,6 +376,7 @@ namespace FrenchiePet
         private void OnBowlRefilled()
         {
             _settings.MealsFed++;
+            UserRoutineTracker.RecordLunchActivity(DateTime.Now, _settings);
             _emptyBowlReminderMs = 90000.0;
             _autoHungerTimerMs = _rng.Next(2100000, 2700000); // 35-45 min until next hunger cycle
 

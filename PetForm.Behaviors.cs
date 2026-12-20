@@ -39,6 +39,9 @@ namespace FrenchiePet
             _states[PetState.Sniffing] = new SniffingState();
             _states[PetState.TugOfWar] = new TugOfWarState();
             _states[PetState.WindowHideSeek] = new WindowHideSeekState();
+            _states[PetState.Yawn] = new AutonomousBasicState(PetState.Yawn);
+            _states[PetState.EarScratch] = new AutonomousBasicState(PetState.EarScratch);
+            _states[PetState.BellyRoll] = new AutonomousBasicState(PetState.BellyRoll);
         }
 
         private void SetForcedSleep(bool value)
@@ -817,12 +820,20 @@ namespace FrenchiePet
             int hour = localNow.Hour;
             int minute = localNow.Minute;
 
-            if (hour == 13 && minute <= 15 && _lastLunchReactionDate != today)
+            bool lunchTime = (_settings.RoutineLunchSamples >= UserRoutineTracker.MinSamplesForHabit)
+                ? UserRoutineTracker.IsNearUsualLunch(localNow, _settings)
+                : (hour == 13 && minute <= 15);
+            if (lunchTime && _lastLunchReactionDate != today)
             {
                 _lastLunchReactionDate = today;
                 SpawnThoughtBubble(PetDesire.Food);
                 SpawnEmotion(ParticleKind.Exclamation);
-                if (_state == PetState.Idle || _state == PetState.Sit)
+                if (_foodBowl != null && !_foodBowl.IsDisposed && _foodBowl.FoodLevel == 0 && _perchedWindow == IntPtr.Zero &&
+                    (_state == PetState.Idle || _state == PetState.Sit || _state == PetState.Walk))
+                {
+                    EnterState(PetState.WaitingForFood);
+                }
+                else if (_state == PetState.Idle || _state == PetState.Sit)
                 {
                     EnterState(PetState.Jump);
                     _jumpWindupMs = 0;
@@ -1604,6 +1615,18 @@ namespace FrenchiePet
             {
                 moodWord = Strings.MoodHideSeek;
             }
+            else if (_state == PetState.Yawn)
+            {
+                moodWord = Strings.MoodYawn;
+            }
+            else if (_state == PetState.EarScratch)
+            {
+                moodWord = Strings.MoodEarScratch;
+            }
+            else if (_state == PetState.BellyRoll)
+            {
+                moodWord = Strings.MoodBellyRoll;
+            }
             else if (_needs.Hunger >= 72f)
             {
                 moodWord = Strings.MoodHungry;
@@ -1773,6 +1796,13 @@ namespace FrenchiePet
                 case PetState.Play:
                     _stateTimerMs = _rng.Next(2600, 4400);
                     _playMusicTimerMs = 350.0;
+                    break;
+                case PetState.EarScratch:
+                    _stateTimerMs = _rng.Next(2200, 3600);
+                    break;
+                case PetState.BellyRoll:
+                    _stateTimerMs = _rng.Next(3200, 4800);
+                    SpawnHearts(2);
                     break;
                 case PetState.Jump:
                     _jumpWindupMs = 120.0;

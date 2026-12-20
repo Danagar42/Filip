@@ -41,7 +41,10 @@ namespace FrenchiePet
         CarryingTreasure = 27,
         Sniffing = 28,
         TugOfWar = 29,
-        WindowHideSeek = 30
+        WindowHideSeek = 30,
+        Yawn = 31,
+        EarScratch = 32,
+        BellyRoll = 33
     }
 
     internal enum LaserPhase
@@ -136,6 +139,12 @@ namespace FrenchiePet
         [DataMember] public int MealsFed = 0;
         [DataMember] public int ToysPlayed = 0;
         [DataMember] public bool WelcomeShown = false;
+        [DataMember] public double RoutineArrivalHourAvg = -1.0;
+        [DataMember] public int RoutineArrivalSamples = 0;
+        [DataMember] public double RoutineLunchHourAvg = -1.0;
+        [DataMember] public int RoutineLunchSamples = 0;
+        [DataMember] public string LastRoutineArrivalDate = "";
+        [DataMember] public string LastRoutineLunchDate = "";
 
         public PetSettings()
         {
@@ -181,11 +190,23 @@ namespace FrenchiePet
             Hunger = cfg.HungerDefault;
             Loneliness = cfg.LonelinessDefault;
             if (LastSeenUtc == null) LastSeenUtc = "";
+            if (LastRoutineArrivalDate == null) LastRoutineArrivalDate = "";
+            if (LastRoutineLunchDate == null) LastRoutineLunchDate = "";
+            if (RoutineArrivalSamples < 0) RoutineArrivalSamples = 0;
+            if (RoutineLunchSamples < 0) RoutineLunchSamples = 0;
+            if (double.IsNaN(RoutineArrivalHourAvg) || double.IsInfinity(RoutineArrivalHourAvg) || RoutineArrivalHourAvg > 24.0) RoutineArrivalHourAvg = -1.0;
+            if (double.IsNaN(RoutineLunchHourAvg) || double.IsInfinity(RoutineLunchHourAvg) || RoutineLunchHourAvg > 24.0) RoutineLunchHourAvg = -1.0;
             if (FirstMetUtc == null) FirstMetUtc = "";
             PetsCount = 0;
             MealsFed = 0;
             ToysPlayed = 0;
             WelcomeShown = false;
+            RoutineArrivalHourAvg = -1.0;
+            RoutineArrivalSamples = 0;
+            RoutineLunchHourAvg = -1.0;
+            RoutineLunchSamples = 0;
+            if (LastRoutineArrivalDate == null) LastRoutineArrivalDate = "";
+            if (LastRoutineLunchDate == null) LastRoutineLunchDate = "";
         }
 
         [OnDeserializing]
@@ -293,6 +314,12 @@ namespace FrenchiePet
             if (ToysPlayed < 0) ToysPlayed = 0;
             if (FirstMetUtc == null) FirstMetUtc = "";
             if (LastSeenUtc == null) LastSeenUtc = "";
+            if (LastRoutineArrivalDate == null) LastRoutineArrivalDate = "";
+            if (LastRoutineLunchDate == null) LastRoutineLunchDate = "";
+            if (RoutineArrivalSamples < 0) RoutineArrivalSamples = 0;
+            if (RoutineLunchSamples < 0) RoutineLunchSamples = 0;
+            if (double.IsNaN(RoutineArrivalHourAvg) || double.IsInfinity(RoutineArrivalHourAvg) || RoutineArrivalHourAvg > 24.0) RoutineArrivalHourAvg = -1.0;
+            if (double.IsNaN(RoutineLunchHourAvg) || double.IsInfinity(RoutineLunchHourAvg) || RoutineLunchHourAvg > 24.0) RoutineLunchHourAvg = -1.0;
             if (WeatherCity == null) WeatherCity = "";
             if (WeatherCoordsResolvedUtc == null) WeatherCoordsResolvedUtc = "";
             if (string.IsNullOrEmpty(Language)) Language = "auto";
