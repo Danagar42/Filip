@@ -48,6 +48,7 @@ namespace FrenchiePet.Tests
             TestPomodoroCustomDurationPreservedAndDpiFontScale();
             TestWeatherAutoCoordsTtlAndWindParsing();
             TestThrowVelocityDpiAndPollingRateInvariant();
+            TestAdaptiveTickInterval();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -1033,6 +1034,18 @@ namespace FrenchiePet.Tests
 
             Assert(AutoUpdater.CanWriteToDirectory(Path.GetTempPath()), "AutoUpdater.CanWriteToDirectory returns true for temp path");
             Assert(!AutoUpdater.CanWriteToDirectory(Path.Combine(Path.GetTempPath(), "nonexistent_" + Guid.NewGuid().ToString("N"))), "AutoUpdater.CanWriteToDirectory returns false for missing dir");
+        }
+
+        private static void TestAdaptiveTickInterval()
+        {
+            Assert(PetForm.ComputeDesiredTickIntervalMs(true, PetState.Run, 5, 2, true) == 250, "Paused/hidden uses 250ms tick");
+            Assert(PetForm.ComputeDesiredTickIntervalMs(false, PetState.Sleep, 0, 0, false) == 100, "Quiet sleep uses 100ms tick");
+            Assert(PetForm.ComputeDesiredTickIntervalMs(false, PetState.Idle, 0, 0, false) == 80, "Calm idle without props uses 80ms tick");
+            Assert(PetForm.ComputeDesiredTickIntervalMs(false, PetState.Sit, 0, 0, false) == 80, "Calm sit without props uses 80ms tick");
+            Assert(PetForm.ComputeDesiredTickIntervalMs(false, PetState.Idle, 1, 0, false) == 30, "Idle with particles uses 30ms tick");
+            Assert(PetForm.ComputeDesiredTickIntervalMs(false, PetState.Idle, 0, 0, true) == 30, "Idle with cursor near pet uses 30ms tick");
+            Assert(PetForm.ComputeDesiredTickIntervalMs(false, PetState.Run, 0, 0, false) == 30, "Active Run uses 30ms tick");
+            Assert(PetForm.ComputeDesiredTickIntervalMs(false, PetState.TugOfWar, 0, 0, false) == 30, "Active TugOfWar uses 30ms tick");
         }
     }
 }

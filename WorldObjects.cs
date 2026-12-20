@@ -148,6 +148,33 @@ namespace FrenchiePet
             Render(true);
         }
 
+        protected void SetPropPremultipliedBitmap(Bitmap premulBitmap)
+        {
+            IntPtr oldHBitmap = _cachedHBitmap;
+            bool ownedOld = OwnsCachedHBitmap;
+            _cachedHBitmap = IntPtr.Zero;
+            _lastHBitmap = IntPtr.Zero;
+            OwnsCachedHBitmap = true;
+
+            int newW = premulBitmap.Width;
+            int newH = premulBitmap.Height;
+            bool sizeChanged = (_bmpWidth != newW || _bmpHeight != newH);
+            _bmpWidth = newW;
+            _bmpHeight = newH;
+            _cachedHBitmap = premulBitmap.GetHbitmap(Color.FromArgb(0));
+
+            if (ownedOld && oldHBitmap != IntPtr.Zero)
+            {
+                NativeMethods.DeleteObject(oldHBitmap);
+            }
+
+            if (sizeChanged)
+            {
+                Size = new Size(_bmpWidth, _bmpHeight);
+            }
+            Render(true);
+        }
+
         protected void UseExternalHBitmap(IntPtr hBitmap, int width, int height)
         {
             if (OwnsCachedHBitmap && _cachedHBitmap != IntPtr.Zero && _cachedHBitmap != hBitmap)
@@ -1940,6 +1967,14 @@ namespace FrenchiePet
         private float _tension01;
         private float _phaseTime;
         private bool _isInviting;
+        private Color[] _grid;
+        private bool[] _filled;
+        private int _cachedGridW;
+        private int _cachedGridH;
+        private int _cachedCanvasW;
+        private int _cachedCanvasH;
+        private Bitmap _premulBmp;
+        private byte[] _pixelBuf;
 
         protected override bool SuppressDefaultDrag { get { return true; } }
 
@@ -2022,7 +2057,19 @@ namespace FrenchiePet
             float gCtrlX = ctrl.X / pixelSize;
             float gCtrlY = ctrl.Y / pixelSize;
 
-            Color[,] grid = new Color[gridW, gridH];
+            if (_grid == null || _cachedGridW != gridW || _cachedGridH != gridH)
+            {
+                _grid = new Color[gridW * gridH];
+                _filled = new bool[gridW * gridH];
+                _cachedGridW = gridW;
+                _cachedGridH = gridH;
+            }
+            else
+            {
+                Array.Clear(_grid, 0, _grid.Length);
+                Array.Clear(_filled, 0, _filled.Length);
+            }
+            Color[] grid = _grid;
 
             Color cOutline = Color.FromArgb(255, 42, 26, 22);
             Color cCream = Color.FromArgb(255, 242, 226, 196);
@@ -2093,7 +2140,7 @@ namespace FrenchiePet
                         float oy = py - gy;
                         if (ox * ox + oy * oy <= rSq)
                         {
-                            grid[px, py] = (oy > 0.25f) ? shadeCol : baseCol;
+                            grid[py * gridW + px] = (oy > 0.25f) ? shadeCol : baseCol;
                         }
                     }
                 }
@@ -2135,7 +2182,7 @@ namespace FrenchiePet
                     int py = (int)Math.Round(fy);
                     if (px >= 1 && px <= gridW - 2 && py >= 1 && py <= gridH - 2)
                     {
-                        grid[px, py] = tCol;
+                        grid[py * gridW + px] = tCol;
                     }
                 }
             }
@@ -2157,41 +2204,43 @@ namespace FrenchiePet
                     {
                         if (ox + oy < -0.6f)
                         {
-                            grid[px, py] = cCreamHigh;
+                            grid[py * gridW + px] = cCreamHigh;
                         }
                         else if (oy > 0.5f)
                         {
-                            grid[px, py] = cCreamShade;
+                            grid[py * gridW + px] = cCreamShade;
                         }
                         else
                         {
-                            grid[px, py] = cCream;
+                            grid[py * gridW + px] = cCream;
                         }
                     }
                 }
             }
 
             // 1-pixel dark pixel-art outline around filled rope/knot pixels
-            bool[,] filled = new bool[gridW, gridH];
+            bool[] filled = _filled;
             for (int y = 0; y < gridH; y++)
             {
+                int rowOff = y * gridW;
                 for (int x = 0; x < gridW; x++)
                 {
-                    filled[x, y] = grid[x, y].A > 0;
+                    filled[rowOff + x] = grid[rowOff + x].A > 0;
                 }
             }
             for (int y = 0; y < gridH; y++)
             {
+                int rowOff = y * gridW;
                 for (int x = 0; x < gridW; x++)
                 {
-                    if (filled[x, y]) continue;
-                    bool touches = (x > 0 && filled[x - 1, y])
-                        || (x < gridW - 1 && filled[x + 1, y])
-                        || (y > 0 && filled[x, y - 1])
-                        || (y < gridH - 1 && filled[x, y + 1]);
+                    if (filled[rowOff + x]) continue;
+                    bool touches = (x > 0 && filled[rowOff + x - 1])
+                        || (x < gridW - 1 && filled[rowOff + x + 1])
+                        || (y > 0 && filled[rowOff - gridW + x])
+                        || (y < gridH - 1 && filled[rowOff + gridW + x]);
                     if (touches)
                     {
-                        grid[x, y] = cOutline;
+                        grid[rowOff + x] = cOutline;
                     }
                 }
             }
@@ -2218,45 +2267,76 @@ namespace FrenchiePet
                 }
             }
 
-            using (Bitmap smallBmp = new Bitmap(gridW, gridH, PixelFormat.Format32bppArgb))
+            if (_premulBmp == null || _cachedCanvasW != canvasW || _cachedCanvasH != canvasH)
             {
-                for (int y = 0; y < gridH; y++)
+                if (_premulBmp != null) _premulBmp.Dispose();
+                _premulBmp = new Bitmap(canvasW, canvasH, PixelFormat.Format32bppPArgb);
+                _cachedCanvasW = canvasW;
+                _cachedCanvasH = canvasH;
+            }
+
+            Rectangle rect = new Rectangle(0, 0, canvasW, canvasH);
+            BitmapData data = _premulBmp.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+            try
+            {
+                int stride = data.Stride;
+                int totalBytes = Math.Abs(stride) * canvasH;
+                if (_pixelBuf == null || _pixelBuf.Length < totalBytes)
                 {
-                    for (int x = 0; x < gridW; x++)
+                    _pixelBuf = new byte[totalBytes];
+                }
+                else
+                {
+                    Array.Clear(_pixelBuf, 0, totalBytes);
+                }
+
+                for (int gy = 0; gy < gridH; gy++)
+                {
+                    int srcRow = gy * gridW;
+                    int dstYStart = gy * pixelSize;
+                    int dstYEnd = Math.Min(canvasH, dstYStart + pixelSize);
+                    for (int gx = 0; gx < gridW; gx++)
                     {
-                        Color c = grid[x, y];
-                        if (c.A > 0)
+                        Color c = grid[srcRow + gx];
+                        if (c.A == 0) continue;
+                        byte a = c.A;
+                        byte b = (a == 255) ? c.B : (byte)((c.B * a + 127) / 255);
+                        byte gVal = (a == 255) ? c.G : (byte)((c.G * a + 127) / 255);
+                        byte rVal = (a == 255) ? c.R : (byte)((c.R * a + 127) / 255);
+                        int dstXStart = gx * pixelSize;
+                        int dstXEnd = Math.Min(canvasW, dstXStart + pixelSize);
+                        for (int dy = dstYStart; dy < dstYEnd; dy++)
                         {
-                            smallBmp.SetPixel(x, y, c);
+                            int rowOff = dy * stride;
+                            for (int dx = dstXStart; dx < dstXEnd; dx++)
+                            {
+                                int idx = rowOff + dx * 4;
+                                _pixelBuf[idx] = b;
+                                _pixelBuf[idx + 1] = gVal;
+                                _pixelBuf[idx + 2] = rVal;
+                                _pixelBuf[idx + 3] = a;
+                            }
                         }
                     }
                 }
 
-                using (Bitmap bmp = new Bitmap(canvasW, canvasH, PixelFormat.Format32bppArgb))
-                using (Graphics g = Graphics.FromImage(bmp))
-                {
-                    g.Clear(Color.Transparent);
-                    g.SmoothingMode = SmoothingMode.None;
-                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
-                    g.PixelOffsetMode = PixelOffsetMode.Half;
-                    g.DrawImage(
-                        smallBmp,
-                        new Rectangle(0, 0, gridW * pixelSize, gridH * pixelSize),
-                        new Rectangle(0, 0, gridW, gridH),
-                        GraphicsUnit.Pixel);
-
-                    PosX = originX;
-                    PosY = originY;
-                    SetPropBitmap(bmp);
-                }
+                System.Runtime.InteropServices.Marshal.Copy(_pixelBuf, 0, data.Scan0, totalBytes);
             }
+            finally
+            {
+                _premulBmp.UnlockBits(data);
+            }
+
+            PosX = originX;
+            PosY = originY;
+            SetPropPremultipliedBitmap(_premulBmp);
         }
 
-        private static void DrawPixelSparkle(Color[,] grid, int gridW, int gridH, int cx, int cy, bool cross, Color core, Color arm)
+        private static void DrawPixelSparkle(Color[] grid, int gridW, int gridH, int cx, int cy, bool cross, Color core, Color arm)
         {
             if (cx >= 0 && cx < gridW && cy >= 0 && cy < gridH)
             {
-                grid[cx, cy] = core;
+                grid[cy * gridW + cx] = core;
             }
             if (!cross) return;
 
@@ -2266,11 +2346,21 @@ namespace FrenchiePet
             {
                 int px = cx + dx[i];
                 int py = cy + dy[i];
-                if (px >= 0 && px < gridW && py >= 0 && py < gridH && grid[px, py].A == 0)
+                if (px >= 0 && px < gridW && py >= 0 && py < gridH && grid[py * gridW + px].A == 0)
                 {
-                    grid[px, py] = arm;
+                    grid[py * gridW + px] = arm;
                 }
             }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _premulBmp != null)
+            {
+                _premulBmp.Dispose();
+                _premulBmp = null;
+            }
+            base.Dispose(disposing);
         }
     }
 

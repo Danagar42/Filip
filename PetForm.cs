@@ -93,6 +93,8 @@ namespace FrenchiePet
         private bool _pauseInCalls = true;
         private bool _sleepingFromCall = false;
         private double _callCheckTimerMs = 0;
+        private int _callCheckInFlight = 0;
+        private volatile bool _lastCallActive = false;
         private bool _peekEnabled = true;
         private bool _autonomousLife = true;
         private float _sizeMultiplier = 1.0f;

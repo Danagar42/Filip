@@ -430,6 +430,21 @@ namespace FrenchiePet
             EnterState(PetState.Digging);
         }
 
+        internal static int ComputeDesiredTickIntervalMs(bool pausedOrHidden, PetState state, int particlesCount, int dynamicPropsCount, bool cursorNearPet)
+        {
+            if (pausedOrHidden) return 250;
+            if (state == PetState.Sleep && particlesCount == 0 && dynamicPropsCount == 0)
+            {
+                return 100;
+            }
+            if ((state == PetState.Idle || state == PetState.Sit || state == PetState.RainShelter || state == PetState.TypingRest)
+                && particlesCount == 0 && dynamicPropsCount == 0 && !cursorNearPet)
+            {
+                return 80;
+            }
+            return 30;
+        }
+
         private void OnTick(object sender, EventArgs e)
         {
             DateTime now = DateTime.UtcNow;
@@ -466,7 +481,25 @@ namespace FrenchiePet
                 if (_callCheckTimerMs >= 2500.0)
                 {
                     _callCheckTimerMs = 0;
-                    bool inCall = NativeMethods.IsCallOrScreenShareActive();
+                    if (System.Threading.Interlocked.CompareExchange(ref _callCheckInFlight, 1, 0) == 0)
+                    {
+                        System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                        {
+                            try
+                            {
+                                _lastCallActive = NativeMethods.IsCallOrScreenShareActive();
+                            }
+                            catch
+                            {
+                            }
+                            finally
+                            {
+                                System.Threading.Interlocked.Exchange(ref _callCheckInFlight, 0);
+                            }
+                        });
+                    }
+
+                    bool inCall = _lastCallActive;
                     if (inCall && !_forcedSleep && !_sleepingFromCall)
                     {
                         _sleepingFromCall = true;
@@ -491,15 +524,13 @@ namespace FrenchiePet
                 }
             }
 
-            int desiredInterval = 30;
-            if (_pausedForFullscreen || _temporarilyHidden)
-            {
-                desiredInterval = 250;
-            }
-            else if (_state == PetState.Sleep && _particles.Count == 0 && _toys.Count == 0 && _balloons.Count == 0 && _butterflies.Count == 0)
-            {
-                desiredInterval = 100;
-            }
+            int dynamicPropsCount = _toys.Count + _balloons.Count + _butterflies.Count + _crumbs.Count + _treasures.Count;
+            int desiredInterval = ComputeDesiredTickIntervalMs(
+                _pausedForFullscreen || _temporarilyHidden,
+                _state,
+                _particles.Count,
+                dynamicPropsCount,
+                _isCursorNearPet);
             if (_tickTimer.Interval != desiredInterval)
             {
                 _tickTimer.Interval = desiredInterval;
