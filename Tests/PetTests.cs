@@ -55,6 +55,7 @@ namespace FrenchiePet.Tests
             TestSleepNearCursorTargetPosition();
             TestSeasonalHelpers();
             TestNightModeAlphaComputation();
+            TestTaskbarEdgeDetectionAndNonZeroWorkArea();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -1145,6 +1146,20 @@ namespace FrenchiePet.Tests
             Assert(PetForm.ComputePetRenderAlpha(false, false, true, true) == 215, "Night visual mode deeper sleep dims to 215");
             Assert(PetForm.ComputePetRenderAlpha(false, false, false, true) == 228, "Night visual mode awake dims to 228");
             Assert(PetForm.ComputePetRenderAlpha(false, false, false, false) == 255, "Day mode uses full alpha 255");
+        }
+
+        private static void TestTaskbarEdgeDetectionAndNonZeroWorkArea()
+        {
+            System.Drawing.Rectangle full = new System.Drawing.Rectangle(0, 0, 1920, 1080);
+            Assert(TaskbarHelper.GetTaskbarEdge(full, new System.Drawing.Rectangle(0, 0, 1920, 1032)) == TaskbarEdge.Bottom, "Bottom taskbar detected");
+            Assert(TaskbarHelper.GetTaskbarEdge(full, new System.Drawing.Rectangle(0, 48, 1920, 1032)) == TaskbarEdge.Top, "Top taskbar detected");
+            Assert(TaskbarHelper.GetTaskbarEdge(full, new System.Drawing.Rectangle(64, 0, 1856, 1080)) == TaskbarEdge.Left, "Left taskbar detected");
+            Assert(TaskbarHelper.GetTaskbarEdge(full, new System.Drawing.Rectangle(0, 0, 1856, 1080)) == TaskbarEdge.Right, "Right taskbar detected");
+            Assert(TaskbarHelper.GetTaskbarEdge(full, full) == TaskbarEdge.AutoHidden, "Auto-hidden taskbar detected");
+
+            System.Drawing.Rectangle leftTaskbarWa = new System.Drawing.Rectangle(64, 40, 1856, 1040);
+            float napX = PetForm.ComputeCursorNapTargetX(70, leftTaskbarWa, 120, 1.0f);
+            Assert(napX >= leftTaskbarWa.Left && napX + 120f <= leftTaskbarWa.Right, "Non-zero left/top workArea clamps cursor nap safely");
         }
     }
 }

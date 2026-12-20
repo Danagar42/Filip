@@ -786,6 +786,11 @@ namespace FrenchiePet
                 return false;
             }
 
+            if (!VirtualDesktopHelper.IsWindowOnCurrentDesktop(hWnd))
+            {
+                return false;
+            }
+
             int cloaked = 0;
             if (NativeMethods.DwmGetWindowAttribute(hWnd, NativeMethods.DWMWA_CLOAKED, out cloaked, Marshal.SizeOf(typeof(int))) == 0 && cloaked != 0)
             {
@@ -925,6 +930,84 @@ namespace FrenchiePet
             }, IntPtr.Zero);
 
             return occluded;
+        }
+    }
+
+    internal enum TaskbarEdge
+    {
+        Bottom,
+        Top,
+        Left,
+        Right,
+        AutoHidden
+    }
+
+    internal static class TaskbarHelper
+    {
+        public static TaskbarEdge GetTaskbarEdge(Rectangle screenBounds, Rectangle workArea)
+        {
+            if (workArea.Top > screenBounds.Top) return TaskbarEdge.Top;
+            if (workArea.Left > screenBounds.Left) return TaskbarEdge.Left;
+            if (workArea.Right < screenBounds.Right) return TaskbarEdge.Right;
+            if (workArea.Bottom < screenBounds.Bottom) return TaskbarEdge.Bottom;
+            return TaskbarEdge.AutoHidden;
+        }
+    }
+
+    internal static class VirtualDesktopHelper
+    {
+        [ComImport]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        [Guid("A5CD92FF-29BE-454C-8D04-D82879FB3F1B")]
+        private interface IVirtualDesktopManager
+        {
+            [PreserveSig]
+            int IsWindowOnCurrentVirtualDesktop(IntPtr topLevelWindow, out bool onCurrentDesktop);
+
+            [PreserveSig]
+            int GetWindowDesktopId(IntPtr topLevelWindow, out Guid desktopId);
+
+            [PreserveSig]
+            int MoveWindowToDesktop(IntPtr topLevelWindow, ref Guid desktopId);
+        }
+
+        private static bool _initAttempted;
+        private static IVirtualDesktopManager _manager;
+
+        private static IVirtualDesktopManager GetManager()
+        {
+            if (_initAttempted) return _manager;
+            _initAttempted = true;
+            try
+            {
+                Type t = Type.GetTypeFromCLSID(new Guid("AA509086-5CA9-4C25-8F95-589D3C07B48A"));
+                if (t != null)
+                {
+                    _manager = Activator.CreateInstance(t) as IVirtualDesktopManager;
+                }
+            }
+            catch
+            {
+                _manager = null;
+            }
+            return _manager;
+        }
+
+        public static bool IsWindowOnCurrentDesktop(IntPtr hWnd)
+        {
+            if (hWnd == IntPtr.Zero) return false;
+            try
+            {
+                IVirtualDesktopManager mgr = GetManager();
+                if (mgr == null) return true;
+                bool onCurrent;
+                int hr = mgr.IsWindowOnCurrentVirtualDesktop(hWnd, out onCurrent);
+                return hr == 0 ? onCurrent : true;
+            }
+            catch
+            {
+                return true;
+            }
         }
     }
 }
