@@ -23,3 +23,7 @@ jobs:
       - name: Build and run tests
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File build.ps1
+
+      - name: Verify SDK-style csproj build
+        shell: powershell
+        run: dotnet build FrenchiePet.csproj -c Release --nologo

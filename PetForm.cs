@@ -221,13 +221,18 @@ namespace FrenchiePet
         private double _autoDigTimerMs = 0;
         private float _typingRestTargetX = 0f;
         private bool _typingRestArrived = false;
-        private double _digDustTimerMs = 0;
+        private readonly LaserChaseState _laserState = new LaserChaseState();
+        private readonly DiggingState _diggingState = new DiggingState();
+        private readonly TugOfWarState _tugState = new TugOfWarState();
+        private readonly WindowHideSeekState _hideSeekState = new WindowHideSeekState();
+
+        private double _digDustTimerMs { get { return _diggingState.DustTimerMs; } set { _diggingState.DustTimerMs = value; } }
         private enum DigThroughPhase { None, PreDig, Sinking, Underground }
-        private bool _digThroughScreen = false;
-        private bool _digThroughPendingManual = false;
+        private bool _digThroughScreen { get { return _diggingState.ThroughScreen; } set { _diggingState.ThroughScreen = value; } }
+        private bool _digThroughPendingManual { get { return _diggingState.ThroughPendingManual; } set { _diggingState.ThroughPendingManual = value; } }
         private DigThroughPhase _digThroughPhase = DigThroughPhase.None;
-        private float _digBurrowProgress = 0f;
-        private double _digThroughPhaseTotalMs = 1.0;
+        private float _digBurrowProgress { get { return _diggingState.BurrowProgress; } set { _diggingState.BurrowProgress = value; } }
+        private double _digThroughPhaseTotalMs { get { return _diggingState.ThroughPhaseTotalMs; } set { _diggingState.ThroughPhaseTotalMs = value; } }
         private bool _sniffingArrived = false;
         private bool _sniffInPlace = false;
         private float _sniffTargetX = 0f;
@@ -283,19 +288,19 @@ namespace FrenchiePet
         // Laser pointer state (menu toggle / Esc to stop)
         private bool _laserActive = false;
         private bool _laserMenuRequested = false;
-        private LaserPhase _laserPhase = LaserPhase.Chasing;
-        private double _laserMissTimerMs = 0;
-        private double _laserPounceCooldownMs = 0;
-        private float _laserMissSlideVelX = 0f;
+        private LaserPhase _laserPhase { get { return _laserState.Phase; } set { _laserState.Phase = value; } }
+        private double _laserMissTimerMs { get { return _laserState.MissTimerMs; } set { _laserState.MissTimerMs = value; } }
+        private double _laserPounceCooldownMs { get { return _laserState.PounceCooldownMs; } set { _laserState.PounceCooldownMs = value; } }
+        private float _laserMissSlideVelX { get { return _laserState.MissSlideVelX; } set { _laserState.MissSlideVelX = value; } }
 
         // Tug-of-War state
-        private TugPhase _tugPhase = TugPhase.ApproachingCursor;
-        private double _tugTimerMs = 0;
-        private double _tugInviteHintTimerMs = 0;
-        private double _tugDurationMs = 0;
-        private double _tugDustTimerMs = 0;
-        private double _tugPuffTimerMs = 0;
-        private float _tugTensionPhase = 0f;
+        private TugPhase _tugPhase { get { return _tugState.Phase; } set { _tugState.Phase = value; } }
+        private double _tugTimerMs { get { return _tugState.TimerMs; } set { _tugState.TimerMs = value; } }
+        private double _tugInviteHintTimerMs { get { return _tugState.InviteHintTimerMs; } set { _tugState.InviteHintTimerMs = value; } }
+        private double _tugDurationMs { get { return _tugState.DurationMs; } set { _tugState.DurationMs = value; } }
+        private double _tugDustTimerMs { get { return _tugState.DustTimerMs; } set { _tugState.DustTimerMs = value; } }
+        private double _tugPuffTimerMs { get { return _tugState.PuffTimerMs; } set { _tugState.PuffTimerMs = value; } }
+        private float _tugTensionPhase { get { return _tugState.TensionPhase; } set { _tugState.TensionPhase = value; } }
         private double _autoTugTimerMs = 0;
 
         // Window Hide-and-Seek state

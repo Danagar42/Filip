@@ -169,13 +169,31 @@ namespace FrenchiePet
 
     internal sealed class LaserChaseState : IPetState
     {
+        public LaserPhase Phase = LaserPhase.Chasing;
+        public double MissTimerMs;
+        public double PounceCooldownMs;
+        public float MissSlideVelX;
+
         public PetState Kind { get { return PetState.LaserChase; } }
-        public void Enter(PetForm pet) { pet.OnEnterLaserChaseState(); }
+        public void Enter(PetForm pet)
+        {
+            Phase = LaserPhase.Chasing;
+            MissTimerMs = 0;
+            PounceCooldownMs = 0;
+            MissSlideVelX = 0f;
+            pet.OnEnterLaserChaseState();
+        }
         public void Update(PetForm pet, float dt, double dtMs, Rectangle wa, float groundY, float activeLeft, float activeRight, float activeGroundY)
         {
             pet.UpdateLaserChase(dt, dtMs, wa, groundY);
         }
-        public void Exit(PetForm pet) { pet.OnExitLaserChaseState(); }
+        public void Exit(PetForm pet)
+        {
+            MissTimerMs = 0;
+            PounceCooldownMs = 0;
+            MissSlideVelX = 0f;
+            pet.OnExitLaserChaseState();
+        }
     }
 
     internal sealed class ZoomiesState : IPetState
@@ -224,13 +242,27 @@ namespace FrenchiePet
 
     internal sealed class DiggingState : IPetState
     {
+        public double DustTimerMs;
+        public bool ThroughScreen;
+        public bool ThroughPendingManual;
+        public float BurrowProgress;
+        public double ThroughPhaseTotalMs = 1.0;
+
         public PetState Kind { get { return PetState.Digging; } }
-        public void Enter(PetForm pet) { pet.OnEnterDiggingState(); }
+        public void Enter(PetForm pet)
+        {
+            DustTimerMs = 0;
+            pet.OnEnterDiggingState();
+        }
         public void Update(PetForm pet, float dt, double dtMs, Rectangle wa, float groundY, float activeLeft, float activeRight, float activeGroundY)
         {
             pet.UpdateDigging(dtMs, wa, groundY);
         }
-        public void Exit(PetForm pet) { pet.OnExitDiggingState(); }
+        public void Exit(PetForm pet)
+        {
+            DustTimerMs = 0;
+            pet.OnExitDiggingState();
+        }
     }
 
     internal sealed class DrinkingState : IPetState
@@ -268,23 +300,47 @@ namespace FrenchiePet
 
     internal sealed class TugOfWarState : IPetState
     {
+        public TugPhase Phase = TugPhase.ApproachingCursor;
+        public double TimerMs;
+        public double InviteHintTimerMs;
+        public double DurationMs;
+        public double DustTimerMs;
+        public double PuffTimerMs;
+        public float TensionPhase;
+
         public PetState Kind { get { return PetState.TugOfWar; } }
-        public void Enter(PetForm pet) { pet.OnEnterTugOfWarState(); }
+        public void Enter(PetForm pet)
+        {
+            TimerMs = 0;
+            InviteHintTimerMs = 0;
+            DurationMs = 0;
+            DustTimerMs = 0;
+            PuffTimerMs = 0;
+            TensionPhase = 0f;
+            pet.OnEnterTugOfWarState();
+        }
         public void Update(PetForm pet, float dt, double dtMs, Rectangle wa, float groundY, float activeLeft, float activeRight, float activeGroundY)
         {
             pet.UpdateTugOfWar(dt, dtMs, wa, groundY);
         }
-        public void Exit(PetForm pet) { pet.OnExitTugOfWarState(); }
+        public void Exit(PetForm pet)
+        {
+            TimerMs = 0;
+            DurationMs = 0;
+            pet.OnExitTugOfWarState();
+        }
     }
 
     internal sealed class WindowHideSeekState : IPetState
     {
+        public bool Active;
+
         public PetState Kind { get { return PetState.WindowHideSeek; } }
-        public void Enter(PetForm pet) { }
+        public void Enter(PetForm pet) { Active = true; }
         public void Update(PetForm pet, float dt, double dtMs, Rectangle wa, float groundY, float activeLeft, float activeRight, float activeGroundY)
         {
             pet.UpdateWindowHideSeek(dt, dtMs);
         }
-        public void Exit(PetForm pet) { }
+        public void Exit(PetForm pet) { Active = false; }
     }
 }
