@@ -61,5 +61,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Failed to upload release assets" }
           } else {
             gh release create latest FrenchiePet.exe version.json --title "Mini Filip (Latest)" --notes "Automatic latest build for Windows."
-            if ($LASTEXITCODE -ne 0) { throw "Failed to create release" }
+            if ($LASTEXITCODE -ne 0) {
+              gh release upload latest FrenchiePet.exe version.json --clobber
+              if ($LASTEXITCODE -ne 0) { throw "Failed to create or upload release assets" }
+            }
           }

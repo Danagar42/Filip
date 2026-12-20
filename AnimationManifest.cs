@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
@@ -90,6 +91,24 @@ namespace FrenchiePet
             return new AnimationClipDef(0, true, 650, 650, 180, 180);
         }
 
+        private static AnimationManifest LoadFromStream(Stream stream, Dictionary<string, AnimationClipDef> defaults)
+        {
+            DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(AnimationManifestData));
+            AnimationManifestData data = ser.ReadObject(stream) as AnimationManifestData;
+            if (data != null && data.Clips != null)
+            {
+                foreach (KeyValuePair<string, AnimationClipDef> kvp in data.Clips)
+                {
+                    if (!string.IsNullOrEmpty(kvp.Key) && kvp.Value != null)
+                    {
+                        defaults[kvp.Key] = kvp.Value;
+                    }
+                }
+                return new AnimationManifest(data.SpriteSheet, data.Rows, data.Cols, defaults);
+            }
+            return null;
+        }
+
         public static AnimationManifest LoadDefaultOrFromDisk(string filePath)
         {
             Dictionary<string, AnimationClipDef> defaults = CreateDefaultClips();
@@ -100,25 +119,30 @@ namespace FrenchiePet
                     byte[] bytes = File.ReadAllBytes(filePath);
                     using (MemoryStream ms = new MemoryStream(bytes))
                     {
-                        DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(AnimationManifestData));
-                        AnimationManifestData data = ser.ReadObject(ms) as AnimationManifestData;
-                        if (data != null && data.Clips != null)
-                        {
-                            foreach (KeyValuePair<string, AnimationClipDef> kvp in data.Clips)
-                            {
-                                if (!string.IsNullOrEmpty(kvp.Key) && kvp.Value != null)
-                                {
-                                    defaults[kvp.Key] = kvp.Value;
-                                }
-                            }
-                            return new AnimationManifest(data.SpriteSheet, data.Rows, data.Cols, defaults);
-                        }
+                        AnimationManifest loaded = LoadFromStream(ms, defaults);
+                        if (loaded != null) return loaded;
                     }
                 }
                 catch
                 {
-                    // Fall back gracefully to built-in defaults
+                    // Fall back gracefully to embedded resource or built-in defaults
                 }
+            }
+
+            try
+            {
+                Assembly asm = Assembly.GetExecutingAssembly();
+                using (Stream res = asm.GetManifestResourceStream("animations.json"))
+                {
+                    if (res != null)
+                    {
+                        AnimationManifest loaded = LoadFromStream(res, defaults);
+                        if (loaded != null) return loaded;
+                    }
+                }
+            }
+            catch
+            {
             }
 
             return new AnimationManifest("frenchie_sheet.png", SpriteAtlas.Rows, SpriteAtlas.Cols, defaults);
