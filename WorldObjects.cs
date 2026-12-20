@@ -572,6 +572,11 @@ namespace FrenchiePet
 
         public void StepPhysics(float dt, float physicsScale)
         {
+            StepPhysics(dt, physicsScale, 0f);
+        }
+
+        public void StepPhysics(float dt, float physicsScale, float windVelX)
+        {
             if (IsDragging) return;
 
             _swayPhase += dt * 2.6f;
@@ -581,7 +586,7 @@ namespace FrenchiePet
                 // Drift gracefully up and off the top of the screen
                 VelY -= 115f * physicsScale * dt;
                 if (VelY < -165f * physicsScale) VelY = -165f * physicsScale;
-                VelX += (float)Math.Sin(_swayPhase) * 28f * physicsScale * dt;
+                VelX += ((float)Math.Sin(_swayPhase) * 28f * physicsScale + windVelX * 0.5f) * dt;
                 VelX *= (float)Math.Pow(0.55, dt);
 
                 PosX += VelX * dt;
@@ -594,7 +599,7 @@ namespace FrenchiePet
 
             float gravity = 105f * physicsScale;
             VelY += gravity * dt;
-            VelX += (float)Math.Sin(_swayPhase) * 26f * physicsScale * dt;
+            VelX += ((float)Math.Sin(_swayPhase) * 26f * physicsScale + windVelX) * dt;
 
             float drag = (float)Math.Pow(0.45, dt);
             VelX *= drag;

@@ -49,6 +49,7 @@ namespace FrenchiePet.Tests
             TestWeatherAutoCoordsTtlAndWindParsing();
             TestThrowVelocityDpiAndPollingRateInvariant();
             TestAdaptiveTickInterval();
+            TestWindDriftAndRelativePropPosition();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -1046,6 +1047,24 @@ namespace FrenchiePet.Tests
             Assert(PetForm.ComputeDesiredTickIntervalMs(false, PetState.Idle, 0, 0, true) == 30, "Idle with cursor near pet uses 30ms tick");
             Assert(PetForm.ComputeDesiredTickIntervalMs(false, PetState.Run, 0, 0, false) == 30, "Active Run uses 30ms tick");
             Assert(PetForm.ComputeDesiredTickIntervalMs(false, PetState.TugOfWar, 0, 0, false) == 30, "Active TugOfWar uses 30ms tick");
+        }
+
+        private static void TestWindDriftAndRelativePropPosition()
+        {
+            Assert(PetForm.ComputeWindDriftPxPerSec(0.0, 1.0f) == 0f, "Calm wind produces 0 drift");
+            Assert(PetForm.ComputeWindDriftPxPerSec(5.0, 1.0f) == 0f, "Light breeze below 6 km/h produces 0 drift");
+            float wind30 = PetForm.ComputeWindDriftPxPerSec(30.0, 1.0f);
+            Assert(wind30 > 10f && wind30 <= 42f, "30 km/h wind produces moderate clamped drift");
+            float wind100 = PetForm.ComputeWindDriftPxPerSec(100.0, 1.0f);
+            Assert(Math.Abs(wind100 - 42f) < 0.01f, "Extreme wind clamps to 42 px/s");
+
+            System.Drawing.Rectangle wa = new System.Drawing.Rectangle(0, 0, 1920, 1040);
+            float center = PetForm.ResolvePropX(0.5f, int.MinValue, wa, 100, 10f);
+            Assert(Math.Abs(center - 910f) < 0.5f, "ResolvePropX uses relative X when set");
+            float legacy = PetForm.ResolvePropX(-1f, 300, wa, 100, 10f);
+            Assert(Math.Abs(legacy - 300f) < 0.5f, "ResolvePropX falls back to legacy absolute X");
+            float fallback = PetForm.ResolvePropX(-1f, int.MinValue, wa, 100, 120f);
+            Assert(Math.Abs(fallback - 120f) < 0.5f, "ResolvePropX falls back to default X when unset");
         }
     }
 }

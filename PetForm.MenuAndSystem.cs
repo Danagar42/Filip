@@ -536,6 +536,7 @@ namespace FrenchiePet
             }
             if (_bed != null && !_bed.IsDisposed)
             {
+                _bed.PosX = ResolvePropX(_settings.SavedBedRelX, _settings.SavedBedX, wa, _bed.PropWidth, _bed.PosX);
                 _bed.SnapToTaskbar();
                 if (_isSleepingInBed)
                 {
@@ -544,10 +545,12 @@ namespace FrenchiePet
             }
             if (_foodBowl != null && !_foodBowl.IsDisposed)
             {
+                _foodBowl.PosX = ResolvePropX(_settings.SavedBowlRelX, _settings.SavedBowlX, wa, _foodBowl.PropWidth, _foodBowl.PosX);
                 _foodBowl.SnapToTaskbar();
             }
             if (_waterBowl != null && !_waterBowl.IsDisposed)
             {
+                _waterBowl.PosX = ResolvePropX(_settings.SavedWaterBowlRelX, _settings.SavedWaterBowlX, wa, _waterBowl.PropWidth, _waterBowl.PosX);
                 _waterBowl.SnapToTaskbar();
             }
             if (_umbrella != null && !_umbrella.IsDisposed)

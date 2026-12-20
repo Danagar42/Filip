@@ -122,6 +122,9 @@ namespace FrenchiePet
         [DataMember] public int SavedBedX = int.MinValue;
         [DataMember] public int SavedBowlX = int.MinValue;
         [DataMember] public int SavedWaterBowlX = int.MinValue;
+        [DataMember] public float SavedBedRelX = -1f;
+        [DataMember] public float SavedBowlRelX = -1f;
+        [DataMember] public float SavedWaterBowlRelX = -1f;
 
         // Persisted Tamagotchi needs/progress
         [DataMember] public float Energy = 82f;
@@ -171,6 +174,9 @@ namespace FrenchiePet
             SavedBedX = int.MinValue;
             SavedBowlX = int.MinValue;
             SavedWaterBowlX = int.MinValue;
+            SavedBedRelX = -1f;
+            SavedBowlRelX = -1f;
+            SavedWaterBowlRelX = -1f;
             Energy = cfg.EnergyDefault;
             Hunger = cfg.HungerDefault;
             Loneliness = cfg.LonelinessDefault;
@@ -294,6 +300,9 @@ namespace FrenchiePet
             if (PomodoroWorkMinutes > 120) PomodoroWorkMinutes = 120;
             if (PomodoroBreakMinutes < 1) PomodoroBreakMinutes = 1;
             if (PomodoroBreakMinutes > 60) PomodoroBreakMinutes = 60;
+            SavedBedRelX = ClampRelPos(SavedBedRelX);
+            SavedBowlRelX = ClampRelPos(SavedBowlRelX);
+            SavedWaterBowlRelX = ClampRelPos(SavedWaterBowlRelX);
             if (double.IsNaN(WeatherLat) || double.IsInfinity(WeatherLat) || WeatherLat < -90.0 || WeatherLat > 90.0
                 || double.IsNaN(WeatherLon) || double.IsInfinity(WeatherLon) || WeatherLon < -180.0 || WeatherLon > 180.0)
             {
@@ -330,6 +339,13 @@ namespace FrenchiePet
             if (b < 0.30f) return Strings.BondNew;
             if (b < 0.70f) return Strings.BondFriend;
             return Strings.BondBest;
+        }
+
+        private static float ClampRelPos(float v)
+        {
+            if (float.IsNaN(v) || float.IsInfinity(v) || v < 0f) return -1f;
+            if (v > 1f) return 1f;
+            return v;
         }
 
         private static float ClampRange(float v, float min, float max)

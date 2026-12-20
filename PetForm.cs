@@ -72,6 +72,7 @@ namespace FrenchiePet
         private readonly PomodoroTimer _pomodoro = new PomodoroTimer();
         private bool _reducedMotion = false;
         private bool _temporarilyHidden = false;
+        private bool _altPassThroughActive = false;
         private DateTime _hiddenUntilUtc = DateTime.MinValue;
         private bool _hotkeyRegistered = false;
         private bool _laserEscHotkeyRegistered = false;

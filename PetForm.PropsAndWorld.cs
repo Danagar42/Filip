@@ -6,6 +6,26 @@ namespace FrenchiePet
 {
     internal sealed partial class PetForm
     {
+        internal static float ResolvePropX(float savedRelX, int legacySavedX, Rectangle wa, int propWidth, float fallbackX)
+        {
+            float maxSpan = Math.Max(0f, wa.Width - propWidth);
+            if (savedRelX >= 0f && savedRelX <= 1f)
+            {
+                return wa.Left + savedRelX * maxSpan;
+            }
+            if (legacySavedX != int.MinValue)
+            {
+                return Clamp((float)legacySavedX, wa.Left, wa.Right - propWidth);
+            }
+            return Clamp(fallbackX, wa.Left, wa.Right - propWidth);
+        }
+
+        private static float ComputePropRelX(float posX, Rectangle wa, int propWidth)
+        {
+            float span = Math.Max(1f, wa.Width - propWidth);
+            return Clamp((posX - wa.Left) / span, 0f, 1f);
+        }
+
         private void ToggleBed(bool show, bool saveSettings)
         {
             if (saveSettings)
@@ -19,12 +39,11 @@ namespace FrenchiePet
                 if (_bed == null || _bed.IsDisposed)
                 {
                     Rectangle wa = GetWorkArea();
-                    float bedX = (_settings.SavedBedX != int.MinValue)
-                        ? (float)_settings.SavedBedX
-                        : (wa.Right - _atlas.SleepScaledWidth - 36f);
-                    Rectangle targetWa = (_settings.SavedBedX != int.MinValue)
+                    Rectangle targetWa = (_settings.SavedBedX != int.MinValue && _settings.SavedBedRelX < 0f)
                         ? Screen.FromPoint(new Point(_settings.SavedBedX, wa.Bottom - 20)).WorkingArea
                         : wa;
+                    float fallbackBedX = targetWa.Right - _atlas.SleepScaledWidth - 36f;
+                    float bedX = ResolvePropX(_settings.SavedBedRelX, _settings.SavedBedX, targetWa, _atlas.SleepScaledWidth, fallbackBedX);
 
                     _bed = new BedProp(bedX, targetWa, _atlas.SleepScaledWidth);
                     _bed.BedClicked += OnBedClicked;
@@ -71,7 +90,9 @@ namespace FrenchiePet
         private void OnBedMoved()
         {
             if (_bed == null || _bed.IsDisposed) return;
+            Rectangle wa = Screen.FromPoint(new Point((int)Math.Round(_bed.CenterX), (int)Math.Round(_bed.CenterY))).WorkingArea;
             _settings.SavedBedX = (int)Math.Round(_bed.PosX);
+            _settings.SavedBedRelX = ComputePropRelX(_bed.PosX, wa, _bed.PropWidth);
             _settings.Save();
         }
 
@@ -307,12 +328,10 @@ namespace FrenchiePet
                 if (_foodBowl == null || _foodBowl.IsDisposed)
                 {
                     Rectangle wa = GetWorkArea();
-                    float bowlX = (_settings.SavedBowlX != int.MinValue)
-                        ? (float)_settings.SavedBowlX
-                        : (wa.Left + 110f);
-                    Rectangle targetWa = (_settings.SavedBowlX != int.MinValue)
+                    Rectangle targetWa = (_settings.SavedBowlX != int.MinValue && _settings.SavedBowlRelX < 0f)
                         ? Screen.FromPoint(new Point(_settings.SavedBowlX, wa.Bottom - 20)).WorkingArea
                         : wa;
+                    float bowlX = ResolvePropX(_settings.SavedBowlRelX, _settings.SavedBowlX, targetWa, 48, targetWa.Left + 110f);
 
                     _foodBowl = new FoodBowlProp(bowlX, targetWa, PhysicsScale);
                     _foodBowl.BowlRefilled += OnBowlRefilled;
@@ -348,7 +367,9 @@ namespace FrenchiePet
         private void OnBowlMouseUp(object sender, MouseEventArgs e)
         {
             if (_foodBowl == null || _foodBowl.IsDisposed) return;
+            Rectangle wa = Screen.FromPoint(new Point((int)Math.Round(_foodBowl.CenterX), (int)Math.Round(_foodBowl.CenterY))).WorkingArea;
             _settings.SavedBowlX = (int)Math.Round(_foodBowl.PosX);
+            _settings.SavedBowlRelX = ComputePropRelX(_foodBowl.PosX, wa, _foodBowl.PropWidth);
             _settings.Save();
         }
 
@@ -391,12 +412,10 @@ namespace FrenchiePet
                 if (_waterBowl == null || _waterBowl.IsDisposed)
                 {
                     Rectangle wa = GetWorkArea();
-                    float bowlX = (_settings.SavedWaterBowlX != int.MinValue)
-                        ? (float)_settings.SavedWaterBowlX
-                        : (wa.Left + 178f);
-                    Rectangle targetWa = (_settings.SavedWaterBowlX != int.MinValue)
+                    Rectangle targetWa = (_settings.SavedWaterBowlX != int.MinValue && _settings.SavedWaterBowlRelX < 0f)
                         ? Screen.FromPoint(new Point(_settings.SavedWaterBowlX, wa.Bottom - 20)).WorkingArea
                         : wa;
+                    float bowlX = ResolvePropX(_settings.SavedWaterBowlRelX, _settings.SavedWaterBowlX, targetWa, 48, targetWa.Left + 178f);
 
                     _waterBowl = new WaterBowlProp(bowlX, targetWa, PhysicsScale);
                     _waterBowl.BowlRefilled += OnWaterBowlRefilled;
@@ -430,7 +449,9 @@ namespace FrenchiePet
         private void OnWaterBowlMouseUp(object sender, MouseEventArgs e)
         {
             if (_waterBowl == null || _waterBowl.IsDisposed) return;
+            Rectangle wa = Screen.FromPoint(new Point((int)Math.Round(_waterBowl.CenterX), (int)Math.Round(_waterBowl.CenterY))).WorkingArea;
             _settings.SavedWaterBowlX = (int)Math.Round(_waterBowl.PosX);
+            _settings.SavedWaterBowlRelX = ComputePropRelX(_waterBowl.PosX, wa, _waterBowl.PropWidth);
             _settings.Save();
         }
 
@@ -737,9 +758,10 @@ namespace FrenchiePet
             Rectangle wa = GetWorkArea();
             float groundY = GetGroundY(wa);
 
+            float windDrift = GetCurrentWindDriftPxPerSec();
             for (int i = 0; i < _balloons.Count; i++)
             {
-                _balloons[i].StepPhysics(dt, pScale);
+                _balloons[i].StepPhysics(dt, pScale, windDrift);
             }
             for (int i = 0; i < _toys.Count; i++)
             {

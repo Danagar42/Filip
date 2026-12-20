@@ -541,6 +541,8 @@ namespace FrenchiePet
                 return;
             }
 
+            UpdateAltPassThrough();
+
             if (_balloonBoopCooldownMs > 0) _balloonBoopCooldownMs -= dtMs;
             if (_toyKickCooldownMs > 0) _toyKickCooldownMs -= dtMs;
             if (_windowJumpCooldownMs > 0) _windowJumpCooldownMs -= dtMs;
@@ -1055,7 +1057,9 @@ namespace FrenchiePet
             int hour = DateTime.Now.Hour;
             bool weekend = IsWeekend();
             int sunEndHour = weekend ? 18 : 17;
-            if (!_isRaining && hour >= 9 && hour <= sunEndHour && _sunbeam == null && _butterflies.Count == 0)
+            WeatherSnapshot wxSnap = _weatherService.LatestSnapshot;
+            bool isDaytime = (wxSnap == null || !_autoWeather || wxSnap.IsDay);
+            if (!_isRaining && isDaytime && hour >= 9 && hour <= sunEndHour && _sunbeam == null && _butterflies.Count == 0)
             {
                 _autoSunbeamTimerMs -= dtMs;
                 if (_autoSunbeamTimerMs <= 0)
@@ -2473,6 +2477,50 @@ namespace FrenchiePet
                 SpawnEmotion(ParticleKind.HappyStar);
                 EnterState(PetState.Idle);
             }
+        }
+
+        private void UpdateAltPassThrough()
+        {
+            bool want = (Control.ModifierKeys & Keys.Alt) != 0 && !_isDragging && !_mouseDown;
+            if (want == _altPassThroughActive) return;
+            _altPassThroughActive = want;
+            byte alpha = want ? (byte)110 : (byte)255;
+
+            if (IsHandleCreated) NativeMethods.SetClickThrough(Handle, want);
+            ApplyPropPassThrough(_bed, want, alpha);
+            ApplyPropPassThrough(_foodBowl, want, alpha);
+            ApplyPropPassThrough(_waterBowl, want, alpha);
+            ApplyPropPassThrough(_umbrella, want, alpha);
+            for (int i = 0; i < _toys.Count; i++) ApplyPropPassThrough(_toys[i], want, alpha);
+            for (int i = 0; i < _balloons.Count; i++) ApplyPropPassThrough(_balloons[i], want, alpha);
+            RenderCurrentFrame(true);
+        }
+
+        private static void ApplyPropPassThrough(LayeredPropForm prop, bool clickThrough, byte alpha)
+        {
+            if (prop == null || prop.IsDisposed) return;
+            if (prop.IsHandleCreated) NativeMethods.SetClickThrough(prop.Handle, clickThrough);
+            prop.Alpha = alpha;
+        }
+
+        internal static float ComputeWindDriftPxPerSec(double windSpeedKmh, float physicsScale)
+        {
+            if (double.IsNaN(windSpeedKmh) || double.IsInfinity(windSpeedKmh) || windSpeedKmh < 6.0)
+            {
+                return 0f;
+            }
+            float scale = physicsScale < 0.5f ? 0.5f : physicsScale;
+            float drift = (float)((windSpeedKmh - 6.0) * 1.1) * scale;
+            float maxDrift = 42f * scale;
+            return drift > maxDrift ? maxDrift : drift;
+        }
+
+        private float GetCurrentWindDriftPxPerSec()
+        {
+            if (!_autoWeather) return 0f;
+            WeatherSnapshot snap = _weatherService.LatestSnapshot;
+            if (snap == null || !snap.IsValid) return 0f;
+            return ComputeWindDriftPxPerSec(snap.WindSpeedKmh, PhysicsScale);
         }
 
         private void UpdateDesktopEventReactions(double dtMs, Rectangle wa)

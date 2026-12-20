@@ -347,13 +347,14 @@ namespace FrenchiePet
         private void SpawnRainDrops(int count)
         {
             float pScale = PhysicsScale;
+            float windDrift = GetCurrentWindDriftPxPerSec();
             for (int i = 0; i < count; i++)
             {
                 FloatingParticle p = new FloatingParticle();
                 p.Kind = ParticleKind.RainDrop;
                 p.X = _atlas.ScaledWidth * (0.15f + (float)_rng.NextDouble() * 0.70f);
                 p.Y = _atlas.TopPadding * 0.35f + (float)_rng.Next(-6, 6) * pScale;
-                p.VelX = -18f * pScale;
+                p.VelX = -18f * pScale + windDrift;
                 p.VelY = (70f + _rng.Next(0, 35)) * pScale;
                 p.Gravity = 240f * pScale;
                 p.AgeMs = 0f;
@@ -387,7 +388,7 @@ namespace FrenchiePet
                 {
                     p.X = _atlas.ScaledWidth * (-0.05f + (float)_rng.NextDouble() * 1.10f);
                     p.Y = _atlas.TopPadding * 0.15f + (float)_rng.Next(-8, 6) * pScale;
-                    p.VelX = (float)_rng.Next(-10, 11) * pScale;
+                    p.VelX = (float)_rng.Next(-10, 11) * pScale + GetCurrentWindDriftPxPerSec() * 0.6f;
                     p.VelY = (24f + _rng.Next(0, 18)) * pScale;
                     p.Gravity = 6f * pScale;
                     p.LifetimeMs = 1550f + _rng.Next(0, 550);
@@ -634,6 +635,10 @@ namespace FrenchiePet
                 : (Math.Abs(shadowScale - 1.0f) > 0.02f);
             bool hasSquash = Math.Abs(_squashX - 1.0f) > 0.01f || Math.Abs(_squashY - 1.0f) > 0.01f;
             byte renderAlpha = (_forcedSleep && _state == PetState.Sleep) ? (byte)195 : (byte)255;
+            if (_altPassThroughActive && renderAlpha > 110)
+            {
+                renderAlpha = 110;
+            }
 
             if (_particles.Count > 0 || needsDynamicShadow || hasSquash)
             {
