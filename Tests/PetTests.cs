@@ -46,6 +46,7 @@ namespace FrenchiePet.Tests
             TestDigThroughScreenPhysicsAndProgress();
             TestEnergeticSleepFrequencyAndActivityDrain();
             TestPomodoroCustomDurationPreservedAndDpiFontScale();
+            TestWeatherAutoCoordsTtlAndWindParsing();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -998,6 +999,23 @@ namespace FrenchiePet.Tests
 
             float clamped = SettingsForm.ComputePixelFontSize(10f, 0.5f);
             Assert(Math.Abs(clamped - (10f * 96f / 72f)) < 0.05f, "ComputePixelFontSize clamps dpi below 1.0");
+        }
+
+        private static void TestWeatherAutoCoordsTtlAndWindParsing()
+        {
+            DateTime now = new DateTime(2026, 12, 20, 12, 0, 0, DateTimeKind.Utc);
+            Assert(WeatherService.IsAutoCoordsExpired(false, "", now, 12.0), "Empty resolvedUtc is expired for auto coords");
+            Assert(WeatherService.IsAutoCoordsExpired(false, now.AddHours(-13).ToString("O"), now, 12.0), "13h old auto coords are expired");
+            Assert(!WeatherService.IsAutoCoordsExpired(false, now.AddHours(-2).ToString("O"), now, 12.0), "2h old auto coords are still fresh");
+            Assert(!WeatherService.IsAutoCoordsExpired(true, now.AddHours(-72).ToString("O"), now, 12.0), "Manual city coords never expire");
+
+            string windJson = "{\"current\":{\"temperature_2m\":12.5,\"weather_code\":0,\"wind_speed_10m\":24.5,\"is_day\":0}}";
+            WeatherSnapshot windSnap = WeatherService.ParseOpenMeteoJson(windJson, "Kyiv");
+            Assert(windSnap != null && windSnap.IsValid && Math.Abs(windSnap.WindSpeedKmh - 24.5) < 0.01 && !windSnap.IsDay, "ParseOpenMeteoJson parses wind_speed_10m and is_day=0");
+
+            string legacyJson = "{\"current\":{\"temperature_2m\":18.0,\"weather_code\":0}}";
+            WeatherSnapshot legacySnap = WeatherService.ParseOpenMeteoJson(legacyJson, "Lviv");
+            Assert(legacySnap != null && legacySnap.IsValid && legacySnap.WindSpeedKmh == 0.0 && legacySnap.IsDay, "ParseOpenMeteoJson defaults wind=0 and is_day=true when omitted");
         }
     }
 }

@@ -683,7 +683,7 @@ namespace FrenchiePet
             _cityResults.Clear();
             _btnSelectCity.Enabled = false;
 
-            WeatherService.SearchCityAsync(q, delegate(List<GeoCityResult> results)
+            WeatherService.SearchCityAsync(q, Strings.UseEnglish, delegate(List<GeoCityResult> results)
             {
                 if (IsDisposed || !IsHandleCreated) return;
                 try
@@ -739,6 +739,7 @@ namespace FrenchiePet
             _settings.WeatherLat = 0.0;
             _settings.WeatherLon = 0.0;
             _settings.WeatherCity = "";
+            _settings.WeatherCoordsResolvedUtc = "";
             _suppressEvents = true;
             _chkAutoWeather.Checked = true;
             _chkHotDay.Checked = false;

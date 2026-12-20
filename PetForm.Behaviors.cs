@@ -1880,8 +1880,10 @@ namespace FrenchiePet
                 if (_weatherPollTimerMs <= 0)
                 {
                     _weatherPollTimerMs = 1800000.0;
+                    bool useCachedCoords = _settings.HasWeatherCoords &&
+                        !WeatherService.IsAutoCoordsExpired(_settings.ManualWeatherCity, _settings.WeatherCoordsResolvedUtc, DateTime.UtcNow, 12.0);
                     _weatherService.RequestRefreshAsync(
-                        _settings.HasWeatherCoords,
+                        useCachedCoords,
                         _settings.WeatherLat,
                         _settings.WeatherLon,
                         _settings.WeatherCity);
@@ -1894,12 +1896,13 @@ namespace FrenchiePet
                 _lastAppliedWeatherUtc = snap.FetchedUtc;
                 double resolvedLat, resolvedLon;
                 string resolvedCity;
-                if (!_settings.HasWeatherCoords && _weatherService.TryGetResolvedCoords(out resolvedLat, out resolvedLon, out resolvedCity))
+                if (!_settings.ManualWeatherCity && _weatherService.TryGetResolvedCoords(out resolvedLat, out resolvedLon, out resolvedCity))
                 {
                     _settings.HasWeatherCoords = true;
                     _settings.WeatherLat = resolvedLat;
                     _settings.WeatherLon = resolvedLon;
                     _settings.WeatherCity = resolvedCity;
+                    _settings.WeatherCoordsResolvedUtc = DateTime.UtcNow.ToString("O");
                     _settings.Save();
                 }
 

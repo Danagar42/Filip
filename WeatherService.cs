@@ -18,6 +18,8 @@ namespace FrenchiePet
         public bool IsRaining;
         public bool IsSnowing;
         public bool IsHot;
+        public double WindSpeedKmh;
+        public bool IsDay = true;
         public string CityName;
         public DateTime FetchedUtc;
     }
@@ -90,6 +92,12 @@ namespace FrenchiePet
 
         [DataMember(Name = "weather_code")]
         public int WeatherCode;
+
+        [DataMember(Name = "wind_speed_10m")]
+        public double WindSpeedKmh;
+
+        [DataMember(Name = "is_day")]
+        public int? IsDay;
     }
 
     [DataContract]
@@ -254,6 +262,10 @@ namespace FrenchiePet
                     snap.IsRaining = IsRainWmoCode(snap.WeatherCode);
                     snap.IsSnowing = IsSnowWmoCode(snap.WeatherCode);
                     snap.IsHot = IsHotTemperature(snap.TemperatureC);
+                    snap.WindSpeedKmh = (double.IsNaN(resp.Current.WindSpeedKmh) || double.IsInfinity(resp.Current.WindSpeedKmh) || resp.Current.WindSpeedKmh < 0.0)
+                        ? 0.0
+                        : resp.Current.WindSpeedKmh;
+                    snap.IsDay = !resp.Current.IsDay.HasValue || resp.Current.IsDay.Value != 0;
                     snap.CityName = cityName ?? "";
                     snap.FetchedUtc = DateTime.UtcNow;
                     return snap;
@@ -376,7 +388,24 @@ namespace FrenchiePet
             return results;
         }
 
+        public static bool IsAutoCoordsExpired(bool manualCity, string resolvedUtc, DateTime nowUtc, double ttlHours)
+        {
+            if (manualCity) return false;
+            if (string.IsNullOrEmpty(resolvedUtc)) return true;
+            DateTime parsed;
+            if (!DateTime.TryParse(resolvedUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out parsed))
+            {
+                return true;
+            }
+            return (nowUtc.ToUniversalTime() - parsed.ToUniversalTime()).TotalHours >= ttlHours;
+        }
+
         public static void SearchCityAsync(string query, Action<List<GeoCityResult>> onComplete)
+        {
+            SearchCityAsync(query, Strings.UseEnglish, onComplete);
+        }
+
+        public static void SearchCityAsync(string query, bool useEnglish, Action<List<GeoCityResult>> onComplete)
         {
             if (string.IsNullOrEmpty(query) || string.IsNullOrEmpty(query.Trim()))
             {
@@ -385,6 +414,7 @@ namespace FrenchiePet
             }
 
             string trimmed = query.Trim();
+            string lang = useEnglish ? "en" : "uk";
             ThreadPool.QueueUserWorkItem(delegate
             {
                 List<GeoCityResult> list = new List<GeoCityResult>();
@@ -400,7 +430,7 @@ namespace FrenchiePet
 
                     string url = "https://geocoding-api.open-meteo.com/v1/search?name="
                         + Uri.EscapeDataString(trimmed)
-                        + "&count=5&language=uk&format=json";
+                        + "&count=5&language=" + lang + "&format=json";
                     string json = HttpGetString(url);
                     list = ParseGeocodingJson(json);
                 }
@@ -489,11 +519,19 @@ namespace FrenchiePet
                         }
                     }
 
+                    else
+                    {
+                        lock (_lock)
+                        {
+                            HasResolvedCoords = false;
+                        }
+                    }
+
                     if (!haveCoords) return;
 
                     string url = string.Format(
                         CultureInfo.InvariantCulture,
-                        "https://api.open-meteo.com/v1/forecast?latitude={0:F4}&longitude={1:F4}&current=temperature_2m,weather_code&timezone=auto",
+                        "https://api.open-meteo.com/v1/forecast?latitude={0:F4}&longitude={1:F4}&current=temperature_2m,weather_code,wind_speed_10m,is_day&timezone=auto",
                         lat,
                         lon);
 

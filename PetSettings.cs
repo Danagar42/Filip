@@ -112,6 +112,7 @@ namespace FrenchiePet
         [DataMember] public double WeatherLat = 0.0;
         [DataMember] public double WeatherLon = 0.0;
         [DataMember] public string WeatherCity = "";
+        [DataMember] public string WeatherCoordsResolvedUtc = "";
         [DataMember] public bool ReducedMotion = false;
         [DataMember] public bool EnableGlobalHotkey = true;
         [DataMember] public int PomodoroWorkMinutes = 25;
@@ -159,6 +160,7 @@ namespace FrenchiePet
             WeatherLat = 0.0;
             WeatherLon = 0.0;
             WeatherCity = "";
+            if (WeatherCoordsResolvedUtc == null) WeatherCoordsResolvedUtc = "";
             ReducedMotion = false;
             EnableGlobalHotkey = true;
             PetBalanceConfig cfg = PetBalanceConfig.Current;
@@ -286,6 +288,7 @@ namespace FrenchiePet
             if (FirstMetUtc == null) FirstMetUtc = "";
             if (LastSeenUtc == null) LastSeenUtc = "";
             if (WeatherCity == null) WeatherCity = "";
+            if (WeatherCoordsResolvedUtc == null) WeatherCoordsResolvedUtc = "";
             if (string.IsNullOrEmpty(Language)) Language = "auto";
             if (PomodoroWorkMinutes < 5) PomodoroWorkMinutes = 5;
             if (PomodoroWorkMinutes > 120) PomodoroWorkMinutes = 120;
