@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         activeScreen = NSScreen.screens.first ?? NSScreen.main
         let screenFrame = activeScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         engine = PetEngine(atlas: atlas, initialScreen: screenFrame)
+        engine.isDarkAppearance = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
 
         overlayWindow = OverlayWindow(screenFrame: screenFrame)
         overlayView = WorldOverlayView(frame: NSRect(origin: .zero, size: screenFrame.size), engine: engine)

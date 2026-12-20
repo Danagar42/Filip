@@ -174,6 +174,8 @@ namespace FrenchiePet
         private bool _sleepingFromNight = false;
         private bool _nightWakeOverride = false;
         private double _nightWakeOverrideTimerMs = 0;
+        private bool _isNightVisualMode = false;
+        private double _nightVisualPollTimerMs = 0;
 
         // Open-Meteo real weather & rain shelter
         private readonly WeatherService _weatherService = new WeatherService();

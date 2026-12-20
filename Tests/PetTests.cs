@@ -54,6 +54,7 @@ namespace FrenchiePet.Tests
             TestWindowShakeClingAndFallOff();
             TestSleepNearCursorTargetPosition();
             TestSeasonalHelpers();
+            TestNightModeAlphaComputation();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -1135,6 +1136,15 @@ namespace FrenchiePet.Tests
 
             Assert(PetForm.IsAutumnMonth(9) && PetForm.IsAutumnMonth(10) && PetForm.IsAutumnMonth(11), "Sep-Nov are autumn");
             Assert(!PetForm.IsAutumnMonth(8) && !PetForm.IsAutumnMonth(12), "Aug and Dec are not autumn");
+        }
+
+        private static void TestNightModeAlphaComputation()
+        {
+            Assert(PetForm.ComputePetRenderAlpha(true, true, true, true) == 110, "Alt pass-through always wins (110)");
+            Assert(PetForm.ComputePetRenderAlpha(false, true, true, true) == 195, "Forced sleep uses 195");
+            Assert(PetForm.ComputePetRenderAlpha(false, false, true, true) == 215, "Night visual mode deeper sleep dims to 215");
+            Assert(PetForm.ComputePetRenderAlpha(false, false, false, true) == 228, "Night visual mode awake dims to 228");
+            Assert(PetForm.ComputePetRenderAlpha(false, false, false, false) == 255, "Day mode uses full alpha 255");
         }
     }
 }

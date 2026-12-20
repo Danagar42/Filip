@@ -474,7 +474,9 @@ final class PetCanvasView: NSView {
         }
 
         if let sprite = engine.atlas.frame(clipKey: engine.currentClipKey, frameIndex: engine.frameIndex, facingRight: engine.facingRight) {
-            sprite.draw(in: bounds, from: NSRect(origin: .zero, size: sprite.size), operation: .sourceOver, fraction: 1.0)
+            let isSleeping = engine.state == .sleep || engine.state == .sleepFloor
+            let alpha: CGFloat = engine.isDarkAppearance ? (isSleeping ? 0.84 : 0.88) : 1.0
+            sprite.draw(in: bounds, from: NSRect(origin: .zero, size: sprite.size), operation: .sourceOver, fraction: alpha)
         }
 
         // Optional thought bubble when hungry or sleepy

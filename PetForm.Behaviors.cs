@@ -1791,7 +1791,8 @@ namespace FrenchiePet
                     _stateTimerMs = _rng.Next(6000, 13000);
                     break;
                 case PetState.Sleep:
-                    _stateTimerMs = IsNightHours() ? _rng.Next(24000, 42000) : _rng.Next(14000, 26000);
+                    int baseSleepMs = IsNightHours() ? _rng.Next(24000, 42000) : _rng.Next(14000, 26000);
+                    _stateTimerMs = _isNightVisualMode ? baseSleepMs * 1.35 : baseSleepMs;
                     _sleepCircleTimerMs = _forcedSleep ? 0 : 1400.0;
                     _sleepCircleFlipTimerMs = 340.0;
                     _sleepZzzTimerMs = 400.0;
@@ -2096,6 +2097,13 @@ namespace FrenchiePet
 
         private void UpdateSeasonalEffects(double dtMs, Rectangle wa)
         {
+            _nightVisualPollTimerMs -= dtMs;
+            if (_nightVisualPollTimerMs <= 0)
+            {
+                _nightVisualPollTimerMs = 30000.0;
+                _isNightVisualMode = NativeMethods.IsSystemDarkTheme() || NativeMethods.IsNightLightActive();
+            }
+
             bool currentlyRaining = _isRaining && _autoWeather;
             bool currentlySnowing = _isSnowing && _autoWeather;
 

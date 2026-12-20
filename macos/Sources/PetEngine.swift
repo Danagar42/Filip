@@ -31,6 +31,7 @@ final class PetEngine {
     var umbrellaOffsetFromRight: CGFloat = 365
 
     var showUmbrella: Bool = false
+    var isDarkAppearance: Bool = false
     var weather: WeatherSnapshot? = nil
 
     var isRaining: Bool { settings.autoWeather && (weather?.isRaining ?? false) }
@@ -985,7 +986,8 @@ final class PetEngine {
         case .jump:
             jumpUp(vx: facingRight ? 90 : -90)
         case .sleep:
-            enterState(settings.showBed ? .goingToBed : .sleepFloor, duration: 14.0)
+            let dur = isDarkAppearance ? 14.0 * 1.35 : 14.0
+            enterState(settings.showBed ? .goingToBed : .sleepFloor, duration: dur)
         default:
             enterState(action, duration: 4.0)
         }

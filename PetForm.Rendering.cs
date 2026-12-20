@@ -580,6 +580,14 @@ namespace FrenchiePet
             return 1.0f;
         }
 
+        internal static byte ComputePetRenderAlpha(bool altPassThrough, bool forcedSleep, bool isSleeping, bool nightVisualMode)
+        {
+            if (altPassThrough) return 110;
+            if (forcedSleep && isSleeping) return 195;
+            if (nightVisualMode) return isSleeping ? (byte)215 : (byte)228;
+            return 255;
+        }
+
         private void RenderCurrentFrame(bool force)
         {
             if (!IsHandleCreated || !Visible) return;
@@ -640,11 +648,7 @@ namespace FrenchiePet
                 ? (shadowScale > 0.05f)
                 : (Math.Abs(shadowScale - 1.0f) > 0.02f);
             bool hasSquash = Math.Abs(_squashX - 1.0f) > 0.01f || Math.Abs(_squashY - 1.0f) > 0.01f;
-            byte renderAlpha = (_forcedSleep && _state == PetState.Sleep) ? (byte)195 : (byte)255;
-            if (_altPassThroughActive && renderAlpha > 110)
-            {
-                renderAlpha = 110;
-            }
+            byte renderAlpha = ComputePetRenderAlpha(_altPassThroughActive, _forcedSleep, _state == PetState.Sleep, _isNightVisualMode);
 
             if (_particles.Count > 0 || needsDynamicShadow || hasSquash)
             {

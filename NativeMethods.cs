@@ -429,6 +429,53 @@ namespace FrenchiePet
             return false;
         }
 
+        public static bool IsSystemDarkTheme()
+        {
+            try
+            {
+                using (Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", false))
+                {
+                    if (key != null)
+                    {
+                        object val = key.GetValue("AppsUseLightTheme");
+                        if (val != null)
+                        {
+                            return Convert.ToInt32(val) == 0;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
+        public static bool IsNightLightActive()
+        {
+            try
+            {
+                const string keyPath = @"Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate";
+                using (Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(keyPath, false))
+                {
+                    if (key != null)
+                    {
+                        byte[] data = key.GetValue("Data") as byte[];
+                        if (data != null && data.Length > 24)
+                        {
+                            // Windows 10/11 stores active state flag as 0x10 0x00 at offset 23-24 when enabled.
+                            return data[23] == 0x10 && data[24] == 0x00;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
         public static bool IsCallOrScreenShareActive()
         {
             try
