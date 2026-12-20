@@ -710,6 +710,9 @@ namespace FrenchiePet
                 for (int i = 0; i < _crumbs.Count; i++) _crumbs[i].Hide();
                 for (int i = 0; i < _treasures.Count; i++) _treasures[i].Hide();
                 for (int i = 0; i < _butterflies.Count; i++) _butterflies[i].Hide();
+                for (int i = 0; i < _snowdrifts.Count; i++) if (!_snowdrifts[i].IsDisposed) _snowdrifts[i].Hide();
+                for (int i = 0; i < _puddles.Count; i++) if (!_puddles[i].IsDisposed) _puddles[i].Hide();
+                for (int i = 0; i < _autumnLeaves.Count; i++) if (!_autumnLeaves[i].IsDisposed) _autumnLeaves[i].Hide();
                 if (_sunbeam != null && !_sunbeam.IsDisposed) _sunbeam.Hide();
                 if (_laserDot != null && !_laserDot.IsDisposed) _laserDot.Hide();
                 if (_tugRope != null && !_tugRope.IsDisposed) _tugRope.Hide();
@@ -749,6 +752,9 @@ namespace FrenchiePet
                 for (int i = 0; i < _crumbs.Count; i++) { _crumbs[i].Show(); _crumbs[i].Render(true); }
                 for (int i = 0; i < _treasures.Count; i++) { _treasures[i].Show(); _treasures[i].Render(true); }
                 for (int i = 0; i < _butterflies.Count; i++) { _butterflies[i].Show(); _butterflies[i].Render(true); }
+                for (int i = 0; i < _snowdrifts.Count; i++) if (!_snowdrifts[i].IsDisposed) { _snowdrifts[i].Show(); _snowdrifts[i].Render(true); }
+                for (int i = 0; i < _puddles.Count; i++) if (!_puddles[i].IsDisposed) { _puddles[i].Show(); _puddles[i].Render(true); }
+                for (int i = 0; i < _autumnLeaves.Count; i++) if (!_autumnLeaves[i].IsDisposed) { _autumnLeaves[i].Show(); _autumnLeaves[i].Render(true); }
                 if (_tugRope != null && !_tugRope.IsDisposed) { _tugRope.Show(); _tugRope.Render(true); }
                 EnsurePetOnTopOfProps();
             }

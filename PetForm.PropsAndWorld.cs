@@ -556,6 +556,24 @@ namespace FrenchiePet
             }
             _butterflies.Clear();
 
+            for (int i = 0; i < _snowdrifts.Count; i++)
+            {
+                if (!_snowdrifts[i].IsDisposed) { _snowdrifts[i].Close(); _snowdrifts[i].Dispose(); }
+            }
+            _snowdrifts.Clear();
+
+            for (int i = 0; i < _puddles.Count; i++)
+            {
+                if (!_puddles[i].IsDisposed) { _puddles[i].Close(); _puddles[i].Dispose(); }
+            }
+            _puddles.Clear();
+
+            for (int i = 0; i < _autumnLeaves.Count; i++)
+            {
+                if (!_autumnLeaves[i].IsDisposed) { _autumnLeaves[i].Close(); _autumnLeaves[i].Dispose(); }
+            }
+            _autumnLeaves.Clear();
+
             if (_sunbeam != null && !_sunbeam.IsDisposed)
             {
                 _sunbeam.Close();

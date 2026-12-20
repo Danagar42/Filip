@@ -2080,6 +2080,166 @@ namespace FrenchiePet
             {
                 ToggleUmbrella(false, false);
             }
+
+            UpdateSeasonalEffects(dtMs, wa);
+        }
+
+        internal static bool IsHolidayGarlandDate(DateTime localDate)
+        {
+            return localDate.Month == 12 || (localDate.Month == 1 && localDate.Day <= 14);
+        }
+
+        internal static bool IsAutumnMonth(int month)
+        {
+            return month >= 9 && month <= 11;
+        }
+
+        private void UpdateSeasonalEffects(double dtMs, Rectangle wa)
+        {
+            bool currentlyRaining = _isRaining && _autoWeather;
+            bool currentlySnowing = _isSnowing && _autoWeather;
+
+            if (_puddleSplashCooldownMs > 0)
+            {
+                _puddleSplashCooldownMs -= dtMs;
+            }
+
+            // Rain just stopped -> spawn 1-2 puddles
+            if (_wasRaining && !currentlyRaining && !_temporarilyHidden)
+            {
+                int toSpawn = Math.Min(2, 3 - _puddles.Count);
+                for (int i = 0; i < toSpawn; i++)
+                {
+                    float px = wa.Left + 100f + (float)_rng.NextDouble() * Math.Max(80f, wa.Width - 200f);
+                    PuddleProp puddle = new PuddleProp(px, wa, PhysicsScale);
+                    puddle.Show();
+                    _puddles.Add(puddle);
+                }
+            }
+            _wasRaining = currentlyRaining;
+
+            // Update puddles & splash when walking through
+            float petCenterX = _posX + _atlas.ScaledWidth * 0.5f;
+            float petBottomY = _posY + _atlas.ScaledHeight;
+            for (int i = _puddles.Count - 1; i >= 0; i--)
+            {
+                PuddleProp p = _puddles[i];
+                if (p.IsDisposed)
+                {
+                    _puddles.RemoveAt(i);
+                    continue;
+                }
+                p.Step(dtMs);
+                if (p.IsExpired)
+                {
+                    p.Close();
+                    p.Dispose();
+                    _puddles.RemoveAt(i);
+                    continue;
+                }
+                if (!_temporarilyHidden && _puddleSplashCooldownMs <= 0 &&
+                    (_state == PetState.Walk || _state == PetState.Run || _state == PetState.Zoomies) &&
+                    Math.Abs(petBottomY - wa.Bottom) < 18f &&
+                    petCenterX >= p.PosX && petCenterX <= p.PosX + p.PropWidth)
+                {
+                    _puddleSplashCooldownMs = 3500.0;
+                    SpawnRainDrops(3);
+                }
+            }
+
+            // Snowdrifts on taskbar while snowing
+            if (currentlySnowing && !_temporarilyHidden)
+            {
+                _snowdriftSpawnTimerMs -= dtMs;
+                if (_snowdriftSpawnTimerMs <= 0)
+                {
+                    _snowdriftSpawnTimerMs = 14000.0;
+                    bool grew = false;
+                    for (int i = 0; i < _snowdrifts.Count; i++)
+                    {
+                        if (_snowdrifts[i].Level < 3)
+                        {
+                            _snowdrifts[i].Grow(wa);
+                            grew = true;
+                            break;
+                        }
+                    }
+                    if (!grew && _snowdrifts.Count < 4)
+                    {
+                        float sx = wa.Left + 80f + (float)_rng.NextDouble() * Math.Max(80f, wa.Width - 160f);
+                        SnowdriftProp drift = new SnowdriftProp(sx, wa, PhysicsScale);
+                        drift.Show();
+                        _snowdrifts.Add(drift);
+                    }
+                }
+            }
+            for (int i = _snowdrifts.Count - 1; i >= 0; i--)
+            {
+                SnowdriftProp s = _snowdrifts[i];
+                if (s.IsDisposed)
+                {
+                    _snowdrifts.RemoveAt(i);
+                    continue;
+                }
+                s.Step(dtMs, currentlySnowing);
+                if (s.IsExpired)
+                {
+                    s.Close();
+                    s.Dispose();
+                    _snowdrifts.RemoveAt(i);
+                    continue;
+                }
+                if (currentlySnowing && !_temporarilyHidden && _puddleSplashCooldownMs <= 0 &&
+                    (_state == PetState.Walk || _state == PetState.Run || _state == PetState.Zoomies) &&
+                    Math.Abs(petBottomY - wa.Bottom) < 18f &&
+                    petCenterX >= s.PosX && petCenterX <= s.PosX + s.PropWidth)
+                {
+                    _puddleSplashCooldownMs = 3200.0;
+                    SpawnSnowflakes(3, true);
+                }
+            }
+
+            // Autumn falling leaves
+            if (IsAutumnMonth(DateTime.Now.Month) && !currentlyRaining && !currentlySnowing && !_temporarilyHidden)
+            {
+                _autumnLeafSpawnTimerMs -= dtMs;
+                if (_autumnLeafSpawnTimerMs <= 0 && _autumnLeaves.Count < 4)
+                {
+                    _autumnLeafSpawnTimerMs = _rng.Next(9000, 18000);
+                    Color[] leafColors = new Color[]
+                    {
+                        Color.FromArgb(255, 224, 118, 42),
+                        Color.FromArgb(255, 204, 72, 42),
+                        Color.FromArgb(255, 238, 178, 52)
+                    };
+                    float lx = wa.Left + 40f + (float)_rng.NextDouble() * Math.Max(80f, wa.Width - 80f);
+                    FallingLeafProp leaf = new FallingLeafProp(lx, wa.Top + 10f, PhysicsScale, leafColors[_rng.Next(leafColors.Length)], (float)(_rng.NextDouble() * 10.0));
+                    leaf.Show();
+                    _autumnLeaves.Add(leaf);
+                }
+            }
+            float wind = 0f;
+            WeatherSnapshot snap = _weatherService.LatestSnapshot;
+            if (snap != null && snap.IsValid)
+            {
+                wind = Math.Max(-12f, Math.Min(12f, (float)(snap.WindSpeedKmh * 0.25)));
+            }
+            for (int i = _autumnLeaves.Count - 1; i >= 0; i--)
+            {
+                FallingLeafProp leaf = _autumnLeaves[i];
+                if (leaf.IsDisposed)
+                {
+                    _autumnLeaves.RemoveAt(i);
+                    continue;
+                }
+                leaf.Step(dtMs, wind, wa);
+                if (leaf.IsExpired)
+                {
+                    leaf.Close();
+                    leaf.Dispose();
+                    _autumnLeaves.RemoveAt(i);
+                }
+            }
         }
 
         private bool TryFindWindowShelterX(Rectangle wa, out float targetCenterX)

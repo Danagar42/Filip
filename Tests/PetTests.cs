@@ -53,6 +53,7 @@ namespace FrenchiePet.Tests
             TestUserRoutineLearningAndTriggers();
             TestWindowShakeClingAndFallOff();
             TestSleepNearCursorTargetPosition();
+            TestSeasonalHelpers();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -1120,6 +1121,20 @@ namespace FrenchiePet.Tests
 
             float nearLeft = PetForm.ComputeCursorNapTargetX(10, wa, 120, 1.0f);
             Assert(nearLeft >= wa.Left && nearLeft + 60f > 10f, "Left-edge cursor nap stays inside screen");
+        }
+
+        private static void TestSeasonalHelpers()
+        {
+            Assert(PetForm.IsHolidayGarlandDate(new DateTime(2026, 12, 1)), "Dec 1 has holiday garland");
+            Assert(PetForm.IsHolidayGarlandDate(new DateTime(2026, 12, 25)), "Dec 25 has holiday garland");
+            Assert(PetForm.IsHolidayGarlandDate(new DateTime(2027, 1, 1)), "Jan 1 has holiday garland");
+            Assert(PetForm.IsHolidayGarlandDate(new DateTime(2027, 1, 14)), "Jan 14 has holiday garland");
+            Assert(!PetForm.IsHolidayGarlandDate(new DateTime(2027, 1, 15)), "Jan 15 has no garland");
+            Assert(!PetForm.IsHolidayGarlandDate(new DateTime(2026, 11, 30)), "Nov 30 has no garland");
+            Assert(!PetForm.IsHolidayGarlandDate(new DateTime(2026, 7, 1)), "Jul 1 has no garland");
+
+            Assert(PetForm.IsAutumnMonth(9) && PetForm.IsAutumnMonth(10) && PetForm.IsAutumnMonth(11), "Sep-Nov are autumn");
+            Assert(!PetForm.IsAutumnMonth(8) && !PetForm.IsAutumnMonth(12), "Aug and Dec are not autumn");
         }
     }
 }

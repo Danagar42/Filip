@@ -409,6 +409,38 @@ namespace FrenchiePet
                             g.FillRectangle(b, c * px, r * px, px, px);
                         }
                     }
+
+                    if (PetForm.IsHolidayGarlandDate(DateTime.Now))
+                    {
+                        Color[] bulbs = new Color[]
+                        {
+                            Color.FromArgb(255, 255, 224, 122),
+                            Color.FromArgb(255, 255, 118, 92),
+                            Color.FromArgb(255, 128, 224, 140),
+                            Color.FromArgb(255, 255, 196, 84)
+                        };
+                        using (SolidBrush wire = new SolidBrush(Color.FromArgb(255, 42, 68, 44)))
+                        {
+                            for (int c = 2; c <= cols - 3; c++)
+                            {
+                                int wy = (c % 4 == 0 || c % 4 == 1) ? 2 : 1;
+                                g.FillRectangle(wire, c * px, wy * px, px, Math.Max(1, px / 2));
+                            }
+                        }
+                        int bIdx = 0;
+                        for (int c = 3; c <= cols - 4; c += 3)
+                        {
+                            int by = (c % 4 == 0 || c % 4 == 1) ? 2 : 1;
+                            Color bc = bulbs[bIdx % bulbs.Length];
+                            bIdx++;
+                            using (SolidBrush glow = new SolidBrush(Color.FromArgb(95, bc.R, bc.G, bc.B)))
+                            using (SolidBrush bulb = new SolidBrush(bc))
+                            {
+                                g.FillRectangle(glow, c * px - px / 2, by * px - px / 2, px * 2, px * 2);
+                                g.FillRectangle(bulb, c * px, by * px, px, px);
+                            }
+                        }
+                    }
                 }
 
                 SetPropBitmap(bmp);
@@ -2474,6 +2506,233 @@ namespace FrenchiePet
             path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
             path.CloseFigure();
             return path;
+        }
+    }
+
+    internal sealed class SnowdriftProp : LayeredPropForm
+    {
+        private int _level = 1;
+        private double _lifeMs;
+        private float _scale;
+
+        public bool IsExpired { get { return _lifeMs <= 0; } }
+        public int Level { get { return _level; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= NativeMethods.WS_EX_TRANSPARENT;
+                return cp;
+            }
+        }
+
+        public SnowdriftProp(float centerX, Rectangle workArea, float scale)
+        {
+            _scale = Math.Max(0.6f, scale);
+            _level = 1;
+            _lifeMs = 90000.0;
+            RebuildGraphic();
+            PosX = Clamp(centerX - PropWidth * 0.5f, workArea.Left + 8f, workArea.Right - PropWidth - 8f);
+            PosY = workArea.Bottom - PropHeight + 1f;
+            Alpha = 235;
+            Render(true);
+        }
+
+        public void Grow(Rectangle workArea)
+        {
+            _lifeMs = Math.Max(_lifeMs, 90000.0);
+            if (_level < 3)
+            {
+                _level++;
+                float oldCenterX = CenterX;
+                RebuildGraphic();
+                PosX = Clamp(oldCenterX - PropWidth * 0.5f, workArea.Left + 8f, workArea.Right - PropWidth - 8f);
+                PosY = workArea.Bottom - PropHeight + 1f;
+                Render(true);
+            }
+        }
+
+        public void Step(double dtMs, bool isSnowing)
+        {
+            if (isSnowing)
+            {
+                _lifeMs = 90000.0;
+                Alpha = 235;
+                return;
+            }
+            _lifeMs -= dtMs;
+            if (_lifeMs < 20000.0)
+            {
+                double t = Math.Max(0.0, _lifeMs / 20000.0);
+                Alpha = (byte)(int)Math.Round(235.0 * t);
+            }
+        }
+
+        private void RebuildGraphic()
+        {
+            int px = Math.Max(2, (int)Math.Round(3f * _scale));
+            int cols = 10 + _level * 4;
+            int rows = 2 + _level;
+            using (Bitmap bmp = new Bitmap(cols * px, rows * px, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                using (SolidBrush snow = new SolidBrush(Color.FromArgb(240, 240, 248, 255)))
+                using (SolidBrush shade = new SolidBrush(Color.FromArgb(220, 206, 222, 240)))
+                {
+                    for (int r = 0; r < rows; r++)
+                    {
+                        int inset = Math.Max(0, (rows - 1 - r) * 2);
+                        int span = Math.Max(2, cols - inset * 2);
+                        Brush b = (r == rows - 1) ? shade : snow;
+                        g.FillRectangle(b, inset * px, r * px, span * px, px);
+                    }
+                }
+                SetPropBitmap(bmp);
+            }
+        }
+    }
+
+    internal sealed class PuddleProp : LayeredPropForm
+    {
+        private double _lifeMs;
+        private readonly double _maxLifeMs = 180000.0;
+
+        public bool IsExpired { get { return _lifeMs <= 0; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= NativeMethods.WS_EX_TRANSPARENT;
+                return cp;
+            }
+        }
+
+        public PuddleProp(float centerX, Rectangle workArea, float scale)
+        {
+            _lifeMs = _maxLifeMs;
+            int px = Math.Max(2, (int)Math.Round(3f * Math.Max(0.6f, scale)));
+            int cols = 16;
+            int rows = 3;
+            using (Bitmap bmp = new Bitmap(cols * px, rows * px, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                using (SolidBrush water = new SolidBrush(Color.FromArgb(185, 118, 178, 224)))
+                using (SolidBrush shine = new SolidBrush(Color.FromArgb(215, 204, 236, 255)))
+                {
+                    g.FillRectangle(water, 2 * px, 0, (cols - 4) * px, px);
+                    g.FillRectangle(water, 0, px, cols * px, px);
+                    g.FillRectangle(water, px, 2 * px, (cols - 2) * px, px);
+                    g.FillRectangle(shine, 4 * px, 0, 3 * px, px);
+                    g.FillRectangle(shine, 10 * px, px, 2 * px, px);
+                }
+                SetPropBitmap(bmp);
+            }
+            PosX = Clamp(centerX - PropWidth * 0.5f, workArea.Left + 8f, workArea.Right - PropWidth - 8f);
+            PosY = workArea.Bottom - PropHeight + 1f;
+            Alpha = 210;
+            Render(true);
+        }
+
+        public void Step(double dtMs)
+        {
+            _lifeMs -= dtMs;
+            if (_lifeMs < 40000.0)
+            {
+                double t = Math.Max(0.0, _lifeMs / 40000.0);
+                Alpha = (byte)(int)Math.Round(210.0 * t);
+            }
+        }
+    }
+
+    internal sealed class FallingLeafProp : LayeredPropForm
+    {
+        private float _swayPhase;
+        private float _fallSpeed;
+        private double _settledMs;
+        private bool _settled;
+
+        public bool IsExpired { get { return _settled && _settledMs <= 0; } }
+        public bool IsSettled { get { return _settled; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= NativeMethods.WS_EX_TRANSPARENT;
+                return cp;
+            }
+        }
+
+        public FallingLeafProp(float startX, float startY, float scale, Color color, float phase)
+        {
+            _swayPhase = phase;
+            _fallSpeed = 28f + (phase % 18f);
+            _settledMs = 25000.0;
+            int px = Math.Max(2, (int)Math.Round(2.5f * Math.Max(0.6f, scale)));
+            string[] art = new string[]
+            {
+                ".XX.",
+                "XXXX",
+                ".XXS",
+                "..S."
+            };
+            using (Bitmap bmp = new Bitmap(4 * px, 4 * px, PixelFormat.Format32bppArgb))
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                using (SolidBrush leaf = new SolidBrush(color))
+                using (SolidBrush stem = new SolidBrush(Color.FromArgb(255, 92, 56, 30)))
+                {
+                    for (int r = 0; r < 4; r++)
+                    {
+                        for (int c = 0; c < 4; c++)
+                        {
+                            char ch = art[r][c];
+                            if (ch == '.') continue;
+                            g.FillRectangle(ch == 'S' ? stem : leaf, c * px, r * px, px, px);
+                        }
+                    }
+                }
+                SetPropBitmap(bmp);
+            }
+            PosX = startX;
+            PosY = startY;
+            Alpha = 235;
+            Render(true);
+        }
+
+        public void Step(double dtMs, float windSpeed, Rectangle workArea)
+        {
+            float dt = (float)(dtMs / 1000.0);
+            if (!_settled)
+            {
+                _swayPhase += dt * 3.2f;
+                PosX += (float)Math.Sin(_swayPhase) * 32f * dt + windSpeed * 2.5f * dt;
+                PosY += _fallSpeed * dt;
+                PosX = Clamp(PosX, workArea.Left + 2f, workArea.Right - PropWidth - 2f);
+                if (PosY >= workArea.Bottom - PropHeight + 1f)
+                {
+                    PosY = workArea.Bottom - PropHeight + 1f;
+                    _settled = true;
+                }
+                Render(false);
+            }
+            else
+            {
+                _settledMs -= dtMs;
+                if (_settledMs < 6000.0)
+                {
+                    double t = Math.Max(0.0, _settledMs / 6000.0);
+                    Alpha = (byte)(int)Math.Round(235.0 * t);
+                }
+            }
         }
     }
 }

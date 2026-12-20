@@ -191,6 +191,13 @@ namespace FrenchiePet
         private double _snowHuntCooldownMs = 20000.0;
         private double _snowShakeTimerMs = 0;
         private double _snowWalkAccumMs = 0;
+        private bool _wasRaining = false;
+        private double _snowdriftSpawnTimerMs = 8000.0;
+        private double _autumnLeafSpawnTimerMs = 15000.0;
+        private double _puddleSplashCooldownMs = 0;
+        private readonly List<SnowdriftProp> _snowdrifts = new List<SnowdriftProp>();
+        private readonly List<PuddleProp> _puddles = new List<PuddleProp>();
+        private readonly List<FallingLeafProp> _autumnLeaves = new List<FallingLeafProp>();
 
         // Water drinking state
         private bool _drinkingArrived = false;

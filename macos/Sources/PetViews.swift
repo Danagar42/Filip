@@ -171,6 +171,30 @@ final class WorldOverlayView: NSView {
         let inner = rect.insetBy(dx: 10 * scale, dy: 5 * scale)
         NSColor(calibratedRed: 0.98, green: 0.78, blue: 0.48, alpha: 1.0).setFill()
         NSBezierPath(roundedRect: inner, xRadius: inner.height * 0.45, yRadius: inner.height * 0.45).fill()
+
+        let cal = Calendar.current
+        let month = cal.component(.month, from: Date())
+        let day = cal.component(.day, from: Date())
+        if month == 12 || (month == 1 && day <= 14) {
+            let colors: [NSColor] = [
+                NSColor(calibratedRed: 1.0, green: 0.88, blue: 0.48, alpha: 1.0),
+                NSColor(calibratedRed: 1.0, green: 0.46, blue: 0.36, alpha: 1.0),
+                NSColor(calibratedRed: 0.50, green: 0.88, blue: 0.55, alpha: 1.0),
+                NSColor(calibratedRed: 1.0, green: 0.77, blue: 0.33, alpha: 1.0)
+            ]
+            let count = 6
+            for i in 0..<count {
+                let frac = CGFloat(i + 1) / CGFloat(count + 1)
+                let bx = rect.minX + rect.width * frac
+                let by = rect.maxY - (i % 2 == 0 ? 2.5 : 4.0) * scale
+                let r = 2.6 * scale
+                let c = colors[i % colors.count]
+                c.withAlphaComponent(0.38).setFill()
+                NSBezierPath(ovalIn: NSRect(x: bx - r * 1.9, y: by - r * 1.9, width: r * 3.8, height: r * 3.8)).fill()
+                c.setFill()
+                NSBezierPath(ovalIn: NSRect(x: bx - r, y: by - r, width: r * 2, height: r * 2)).fill()
+            }
+        }
     }
 
     private func drawBowl(at p: CGPoint, isWater: Bool, scale: CGFloat) {
