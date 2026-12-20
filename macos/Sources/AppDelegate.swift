@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var engine: PetEngine!
     private let weatherService = WeatherService()
+    private let updateChecker = UpdateChecker()
     private var weatherTimer: Timer?
     private var timer: Timer?
     private var currentTimerInterval: TimeInterval = 1.0 / 30.0
@@ -89,6 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         lastTick = ProcessInfo.processInfo.systemUptime
         scheduleTimer(interval: 1.0 / 30.0)
 
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+            self?.updateChecker.checkForUpdates(manual: false)
+        }
         if engine.settings.autoWeather {
             refreshWeather(force: true)
         }
@@ -450,6 +454,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addToggleItem(to: settingsMenu, title: Strings.optStartup, checked: isStartupEnabled, action: #selector(toggleStartup))
         settingsMenu.addItem(.separator())
         addActionItem(to: settingsMenu, title: Strings.optLanguage, action: #selector(toggleLanguage))
+        addActionItem(to: settingsMenu, title: Strings.menuCheckUpdates, action: #selector(checkForUpdates))
         settingsItem.submenu = settingsMenu
         menu.addItem(settingsItem)
 
@@ -546,6 +551,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if engine.settings.autoWeather {
             refreshWeather(force: true)
         }
+    }
+    @objc private func checkForUpdates() {
+        updateChecker.checkForUpdates(manual: true)
     }
     @objc private func toggleThoughts() { engine.settings.thoughtBubbles.toggle(); engine.settings.save() }
     @objc private func togglePauseInCalls() { engine.settings.pauseInCalls.toggle(); engine.settings.save() }

@@ -213,6 +213,24 @@ enum Strings {
         useEnglish ? "How to Play with Mini Filip" : "Як гратися з Міні Філіпом"
     }
 
+    static var menuCheckUpdates: String { useEnglish ? "Check for Updates" : "Перевірити оновлення" }
+    static var updateTitle: String { useEnglish ? "Mini Filip Updates" : "Оновлення Міні Філіпа" }
+    static var updateCheckFailed: String {
+        useEnglish ? "Could not check for updates right now." : "Не вдалося перевірити оновлення зараз."
+    }
+    static var updateDownloadButton: String { useEnglish ? "Download" : "Завантажити" }
+    static var updateLaterButton: String { useEnglish ? "Later" : "Пізніше" }
+
+    static func formatUpToDate(_ version: String) -> String {
+        useEnglish ? "You already have the latest version (\(version))." : "У вас уже встановлена остання версія (\(version))."
+    }
+
+    static func formatUpdateAvailable(remote: String, local: String) -> String {
+        useEnglish
+            ? "A new version \(remote) is available (current: \(local)). Open the download page?"
+            : "Доступна нова версія \(remote) (поточна: \(local)). Відкрити завантаження?"
+    }
+
     static var helpBody: String {
         if useEnglish {
             return """
