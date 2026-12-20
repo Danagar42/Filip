@@ -592,6 +592,7 @@ namespace FrenchiePet
             float groundY = GetGroundY(wa);
             UpdateWeather(dtMs, wa);
             UpdateDesktopEventReactions(dtMs, wa);
+            UpdateCursorNap(dt, dtMs, wa);
 
             if (_state == PetState.Dragging)
             {
@@ -1730,6 +1731,11 @@ namespace FrenchiePet
                 _hasPlannedJump = false;
                 _jumpIgnoreWindow = IntPtr.Zero;
             }
+            if (next != PetState.Walk && next != PetState.Sleep)
+            {
+                _cursorNapPending = false;
+                _sleepingNearCursor = false;
+            }
 
             _state = next;
             _frameIndex = 0;
@@ -2551,6 +2557,106 @@ namespace FrenchiePet
             WeatherSnapshot snap = _weatherService.LatestSnapshot;
             if (snap == null || !snap.IsValid) return 0f;
             return ComputeWindDriftPxPerSec(snap.WindSpeedKmh, PhysicsScale);
+        }
+
+        internal static float ComputeCursorNapTargetX(int cursorX, Rectangle wa, int spriteWidth, float pScale)
+        {
+            float scale = pScale < 0.5f ? 0.5f : pScale;
+            float offset = 58f * scale;
+            float halfW = spriteWidth * 0.5f;
+            float rightCandidate = cursorX + offset - halfW;
+            float leftCandidate = cursorX - offset - halfW;
+            float targetX;
+            if (rightCandidate + spriteWidth <= wa.Right - 4f)
+            {
+                targetX = rightCandidate;
+            }
+            else if (leftCandidate >= wa.Left + 4f)
+            {
+                targetX = leftCandidate;
+            }
+            else
+            {
+                targetX = cursorX - halfW;
+            }
+            return Clamp(targetX, wa.Left, wa.Right - spriteWidth);
+        }
+
+        private void UpdateCursorNap(float dt, double dtMs, Rectangle wa)
+        {
+            if (_pausedForFullscreen || _temporarilyHidden || _isDragging || _mouseDown)
+            {
+                _stationaryCursorMs = 0;
+                return;
+            }
+
+            Point cur = Cursor.Position;
+            if (_stationaryCursorPos != Point.Empty && Math.Abs(cur.X - _stationaryCursorPos.X) <= 6 && Math.Abs(cur.Y - _stationaryCursorPos.Y) <= 6)
+            {
+                _stationaryCursorMs += dtMs;
+            }
+            else
+            {
+                _stationaryCursorPos = cur;
+                _stationaryCursorMs = 0;
+            }
+
+            float pScale = PhysicsScale;
+            if (_sleepingNearCursor)
+            {
+                if (_state != PetState.Sleep)
+                {
+                    _sleepingNearCursor = false;
+                    return;
+                }
+                float petCenterX = _posX + _atlas.ScaledWidth * 0.5f;
+                float wakeDist = 180f * pScale;
+                if (Math.Abs(cur.X - petCenterX) > wakeDist)
+                {
+                    _sleepingNearCursor = false;
+                    EnterState(PetState.Yawn);
+                    SpawnHearts(1);
+                }
+                return;
+            }
+
+            if (_cursorNapPending)
+            {
+                if (_forcedSleep || _sleepingFromAfk || _perchedWindow != IntPtr.Zero || _chaseCursor || _laserActive || _state != PetState.Walk)
+                {
+                    _cursorNapPending = false;
+                    return;
+                }
+                float petCenterX = _posX + _atlas.ScaledWidth * 0.5f;
+                float targetCenterX = _cursorNapTargetX + _atlas.ScaledWidth * 0.5f;
+                float diffX = targetCenterX - petCenterX;
+                if (Math.Abs(diffX) <= 12f * pScale)
+                {
+                    _cursorNapPending = false;
+                    _sleepingNearCursor = true;
+                    _isSleepingInBed = false;
+                    EnterState(PetState.Sleep);
+                }
+                else
+                {
+                    _facingRight = diffX > 0;
+                    float speed = 64f * pScale;
+                    MoveHorizontallyAcrossMonitors((_facingRight ? speed : -speed) * dt, wa);
+                }
+                return;
+            }
+
+            if (_stationaryCursorMs >= 65000.0 && _autonomousLife && !_reducedMotion && !_forcedSleep &&
+                !_sleepingFromAfk && !_sleepingFromNight && !_chaseCursor && !_laserActive &&
+                _perchedWindow == IntPtr.Zero && (_state == PetState.Idle || _state == PetState.Sit) &&
+                wa.Contains(cur) && cur.Y >= wa.Top + wa.Height / 2)
+            {
+                _cursorNapTargetX = ComputeCursorNapTargetX(cur.X, wa, _atlas.ScaledWidth, pScale);
+                _cursorNapPending = true;
+                _stationaryCursorMs = 0;
+                ReleaseBedOccupancy();
+                EnterState(PetState.Walk);
+            }
         }
 
         private void UpdateDesktopEventReactions(double dtMs, Rectangle wa)

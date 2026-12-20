@@ -306,6 +306,11 @@ namespace FrenchiePet
         private bool _balloonNoticeShown = false;
         private Point _lastChaseCursorPos = Point.Empty;
         private double _chaseQuestionCooldownMs = 0;
+        private Point _stationaryCursorPos = Point.Empty;
+        private double _stationaryCursorMs = 0;
+        private bool _sleepingNearCursor = false;
+        private float _cursorNapTargetX = 0f;
+        private bool _cursorNapPending = false;
 
         // Rapid click detection (5 clicks -> go to bed; 2 clicks while in Quiet Sleep -> wake up)
         private int _rapidClickCount = 0;

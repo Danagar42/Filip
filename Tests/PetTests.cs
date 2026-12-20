@@ -52,6 +52,7 @@ namespace FrenchiePet.Tests
             TestWindDriftAndRelativePropPosition();
             TestUserRoutineLearningAndTriggers();
             TestWindowShakeClingAndFallOff();
+            TestSleepNearCursorTargetPosition();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -1106,6 +1107,19 @@ namespace FrenchiePet.Tests
             Assert(PetForm.EvaluateWindowShake(-25, 0, 30, 1.0f, ref lastDir, ref reversals, ref winMs) == PetForm.WindowShakeOutcome.FallOff, "5 reversals trigger FallOff");
 
             Assert(PetForm.EvaluateWindowShake(0, 100, 30, 1.0f, ref lastDir, ref reversals, ref winMs) == PetForm.WindowShakeOutcome.FallOff, "Sharp downward drop triggers FallOff");
+        }
+
+        private static void TestSleepNearCursorTargetPosition()
+        {
+            System.Drawing.Rectangle wa = new System.Drawing.Rectangle(0, 0, 1920, 1040);
+            float mid = PetForm.ComputeCursorNapTargetX(800, wa, 120, 1.0f);
+            Assert(mid + 60f > 800f && mid >= wa.Left, "Normal cursor nap parks to the right of cursor");
+
+            float nearRight = PetForm.ComputeCursorNapTargetX(1890, wa, 120, 1.0f);
+            Assert(nearRight + 60f < 1890f && nearRight + 120f <= wa.Right, "Right-edge cursor nap parks safely to the left");
+
+            float nearLeft = PetForm.ComputeCursorNapTargetX(10, wa, 120, 1.0f);
+            Assert(nearLeft >= wa.Left && nearLeft + 60f > 10f, "Left-edge cursor nap stays inside screen");
         }
     }
 }
