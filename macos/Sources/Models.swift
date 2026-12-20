@@ -55,6 +55,9 @@ enum PetState: String, CaseIterable {
     case carryingTreasure = "CarryingTreasure"
     case greeting = "Greeting"
     case waitingForFood = "WaitingForFood"
+    case yawn = "Yawn"
+    case earScratch = "EarScratch"
+    case bellyRoll = "BellyRoll"
 }
 
 // MARK: - Shared Balance Config (matches balance.json)

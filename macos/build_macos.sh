@@ -51,7 +51,7 @@ guard let nsImg = NSImage(contentsOf: srcURL),
     fatalError("Failed to load sprite sheet")
 }
 let cellW = cgImg.width / 4
-let cellH = cgImg.height / 15
+let cellH = cgImg.height / 18
 guard let cell = cgImg.cropping(to: CGRect(x: 0, y: 0, width: cellW, height: cellH)) else {
     fatalError("Failed to crop icon cell")
 }

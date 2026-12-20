@@ -212,6 +212,9 @@ namespace FrenchiePet
             clips["SleepFloor"] = new AnimationClipDef(12, true, 650, 650, 650, 650);
             clips["Digging"] = new AnimationClipDef(13, true, 115, 115, 115, 115);
             clips["Sniffing"] = new AnimationClipDef(14, true, 180, 180, 180, 180);
+            clips["Yawn"] = new AnimationClipDef(15, false, 260, 420, 520, 280);
+            clips["EarScratch"] = new AnimationClipDef(16, true, 160, 140, 160, 140);
+            clips["BellyRoll"] = new AnimationClipDef(17, true, 220, 220, 260, 260);
             return clips;
         }
     }

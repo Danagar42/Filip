@@ -107,6 +107,9 @@ enum Strings {
     static var actionSleep: String { useEnglish ? "Sleep (In Bed)" : "Поспати (в лежанці)" }
     static var actionPlay: String { useEnglish ? "Play" : "Погратися" }
     static var actionStretch: String { useEnglish ? "Stretch" : "Потягнутися" }
+    static var actionYawn: String { useEnglish ? "Yawn" : "Позіхнути" }
+    static var actionEarScratch: String { useEnglish ? "Scratch Ear" : "Почухати вушко" }
+    static var actionBellyRoll: String { useEnglish ? "Belly Roll" : "Показати животик" }
     static var actionJump: String { useEnglish ? "Jump" : "Стрибнути" }
     static var actionZoomies: String { useEnglish ? "Zoomies!" : "Зуміс (тигидик!)" }
     static var actionDig: String { useEnglish ? "Dig" : "Покопати" }

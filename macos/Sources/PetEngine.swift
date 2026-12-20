@@ -589,7 +589,7 @@ final class PetEngine {
                 }
             }
 
-        case .idle, .sit, .play, .stretch, .dizzy, .sniffing, .peeking, .run:
+        case .idle, .sit, .play, .stretch, .dizzy, .sniffing, .peeking, .run, .yawn, .earScratch, .bellyRoll:
             position.y = floorY
             if stateTimer <= 0 {
                 chooseNextAutonomousState(screen: screen)
@@ -854,11 +854,17 @@ final class PetEngine {
             spawnParticle(kind: .dust, at: CGPoint(x: position.x + (facingRight ? 26 : -26), y: position.y + size.height * 0.52), vx: facingRight ? 36 : -36, vy: 8)
             spawnBurst(kind: .star, count: 2, at: CGPoint(x: position.x, y: position.y + size.height * 0.78))
         } else if !isDoubleClick && relY >= 0.72 {
-            // Ear poke -> curious flip
+            // Ear poke -> curious flip or ear scratch
             facingRight.toggle()
             spawnBurst(kind: .heart, count: 2, at: CGPoint(x: position.x, y: position.y + size.height * 0.82))
+            if Double.random(in: 0...1) < 0.35 && (state == .idle || state == .sit) {
+                enterState(.earScratch, duration: 2.6)
+            }
         } else {
             spawnBurst(kind: .heart, count: isDoubleClick ? 5 : 3, at: CGPoint(x: position.x, y: position.y + size.height * 0.75))
+            if !isDoubleClick && Double.random(in: 0...1) < 0.5 && (state == .idle || state == .sit) {
+                enterState(.bellyRoll, duration: 3.4)
+            }
         }
 
         if isDoubleClick && !quietMode {

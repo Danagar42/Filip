@@ -114,7 +114,7 @@ namespace FrenchiePet
                 RestDurationMs += dtMs;
             }
 
-            if (state == PetState.Play || state == PetState.Fetching || state == PetState.CuriousCursor || state == PetState.Greeting || state == PetState.LaserChase || state == PetState.ButterflyHunt || state == PetState.Zoomies)
+            if (state == PetState.Play || state == PetState.BellyRoll || state == PetState.Fetching || state == PetState.CuriousCursor || state == PetState.Greeting || state == PetState.LaserChase || state == PetState.ButterflyHunt || state == PetState.Zoomies)
             {
                 Loneliness = Clamp(Loneliness - cfg.LonelinessDecaySocialPerSec * dt, 0f, 100f);
             }
@@ -217,10 +217,11 @@ namespace FrenchiePet
 
             if (currentState == PetState.Sleep)
             {
-                return rng.Next(100) < 75 ? PetState.Stretch : PetState.Idle;
+                int wakeRoll = rng.Next(100);
+                return wakeRoll < 50 ? PetState.Stretch : (wakeRoll < 80 ? PetState.Yawn : PetState.Idle);
             }
 
-            if (currentState == PetState.Stretch)
+            if (currentState == PetState.Stretch || currentState == PetState.Yawn)
             {
                 return (Energy > 40f && rng.Next(100) < 62) ? PetState.Walk : PetState.Idle;
             }
@@ -231,6 +232,8 @@ namespace FrenchiePet
             float wSit = 26f;
             float wPlay = 12f;
             float wStretch = 9f;
+            float wYawn = (isEvening || isNight || Energy < 55f) ? 8f : 3f;
+            float wEarScratch = 5f;
             float wJump = 5f;
             float wSleep = 9f;
             float wZoomies = 0f;
@@ -346,7 +349,7 @@ namespace FrenchiePet
             else if (currentState == PetState.Play) wPlay *= 0.25f;
             else if (currentState == PetState.Zoomies) wZoomies = 0f;
 
-            float total = wIdle + wWalk + wRun + wSit + wPlay + wStretch + wJump + wSleep + wZoomies;
+            float total = wIdle + wWalk + wRun + wSit + wPlay + wStretch + wYawn + wEarScratch + wJump + wSleep + wZoomies;
             double pick = rng.NextDouble() * total;
 
             PetState chosen;
@@ -356,6 +359,8 @@ namespace FrenchiePet
             else if ((pick -= wSit) < 0) chosen = PetState.Sit;
             else if ((pick -= wPlay) < 0) chosen = PetState.Play;
             else if ((pick -= wStretch) < 0) chosen = PetState.Stretch;
+            else if ((pick -= wYawn) < 0) chosen = PetState.Yawn;
+            else if ((pick -= wEarScratch) < 0) chosen = PetState.EarScratch;
             else if ((pick -= wJump) < 0) chosen = PetState.Jump;
             else if ((pick -= wZoomies) < 0) chosen = PetState.Zoomies;
             else chosen = PetState.Sleep;

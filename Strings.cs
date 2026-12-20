@@ -136,6 +136,9 @@ namespace FrenchiePet
         public static string ActionSleep { get { return UseEnglish ? "Sleep (In Bed)" : "Поспати (в лежанці)"; } }
         public static string ActionPlay { get { return UseEnglish ? "Play" : "Погратися"; } }
         public static string ActionStretch { get { return UseEnglish ? "Stretch" : "Потягнутися"; } }
+        public static string ActionYawn { get { return UseEnglish ? "Yawn" : "Позіхнути"; } }
+        public static string ActionEarScratch { get { return UseEnglish ? "Scratch Ear" : "Почухати вушко"; } }
+        public static string ActionBellyRoll { get { return UseEnglish ? "Belly Roll" : "Показати животик"; } }
         public static string ActionJump { get { return UseEnglish ? "Jump" : "Стрибнути"; } }
         public static string ActionZoomies { get { return UseEnglish ? "Zoomies!" : "Зуміс (тигидик!)"; } }
         public static string ActionPant { get { return UseEnglish ? "Pant (Hot Day)" : "Хекати (спека)"; } }
@@ -178,6 +181,9 @@ namespace FrenchiePet
         public static string MoodSniffing { get { return UseEnglish ? "sniffing something new" : "обнюхує новинку"; } }
         public static string MoodTugOfWar { get { return UseEnglish ? "playing tug-of-war" : "тягне канат"; } }
         public static string MoodHideSeek { get { return UseEnglish ? "playing hide-and-seek" : "грає в хованки"; } }
+        public static string MoodYawn { get { return UseEnglish ? "yawning" : "позіхає"; } }
+        public static string MoodEarScratch { get { return UseEnglish ? "scratching ear" : "чухає вушко"; } }
+        public static string MoodBellyRoll { get { return UseEnglish ? "rolling for belly rubs" : "просить почухати животик"; } }
         public static string MoodHungry { get { return UseEnglish ? "hungry" : "зголоднів"; } }
         public static string MoodTired { get { return UseEnglish ? "tired" : "втомився"; } }
         public static string MoodLonely { get { return UseEnglish ? "lonely" : "сумує"; } }

@@ -125,6 +125,9 @@ namespace FrenchiePet
             actionMenu.DropDownItems.Add(Strings.ActionSleep, null, delegate { TriggerManualSleep(); });
             actionMenu.DropDownItems.Add(Strings.ActionPlay, null, delegate { TriggerManualState(PetState.Play); });
             actionMenu.DropDownItems.Add(Strings.ActionStretch, null, delegate { TriggerManualState(PetState.Stretch); });
+            actionMenu.DropDownItems.Add(Strings.ActionYawn, null, delegate { TriggerManualState(PetState.Yawn); });
+            actionMenu.DropDownItems.Add(Strings.ActionEarScratch, null, delegate { TriggerManualState(PetState.EarScratch); });
+            actionMenu.DropDownItems.Add(Strings.ActionBellyRoll, null, delegate { TriggerManualState(PetState.BellyRoll); });
             actionMenu.DropDownItems.Add(Strings.ActionJump, null, delegate { TriggerManualState(PetState.Jump); });
             actionMenu.DropDownItems.Add(Strings.ActionZoomies, null, delegate { TriggerManualState(PetState.Zoomies); });
             actionMenu.DropDownItems.Add(Strings.ActionPant, null, delegate { TriggerManualPanting(); });

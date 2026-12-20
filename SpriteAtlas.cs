@@ -57,7 +57,7 @@ namespace FrenchiePet
 
     internal sealed class SpriteAtlas : IDisposable
     {
-        public const int Rows = 15;
+        public const int Rows = 18;
         public const int Cols = 4;
 
         private readonly Bitmap[,] _baseFrames;

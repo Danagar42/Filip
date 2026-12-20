@@ -4,7 +4,7 @@ import CoreGraphics
 
 final class SpriteAtlas {
     private(set) var clips: [String: ClipData] = [:]
-    private(set) var rows: Int = 15
+    private(set) var rows: Int = 18
     private(set) var cols: Int = 4
     private(set) var frameSize: CGSize = CGSize(width: 120, height: 120)
     private(set) var hasBuiltInSleepBed: Bool = false

@@ -23,7 +23,7 @@ namespace FrenchiePet
                 _frameTimerMs -= frameDuration;
                 if (!clip.Loop && _frameIndex >= frameCount - 1)
                 {
-                    if (_state == PetState.Stretch)
+                    if (_state == PetState.Stretch || _state == PetState.Yawn)
                     {
                         PickNextState();
                     }
@@ -115,6 +115,12 @@ namespace FrenchiePet
                     return (_posY < GetGroundY(GetWorkArea()) - 4f) ? "Jump" : "Play";
                 case PetState.WindowHideSeek:
                     return "Peeking";
+                case PetState.Yawn:
+                    return "Yawn";
+                case PetState.EarScratch:
+                    return "EarScratch";
+                case PetState.BellyRoll:
+                    return "BellyRoll";
                 default:
                     return "Idle";
             }

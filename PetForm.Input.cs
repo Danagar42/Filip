@@ -288,7 +288,8 @@ namespace FrenchiePet
                     _state != PetState.Fetching && _state != PetState.Drinking && _state != PetState.CarryingTreasure &&
                     _state != PetState.LaserChase && _state != PetState.ButterflyHunt)
                 {
-                    EnterState(_rng.Next(2) == 0 ? PetState.Play : PetState.Sit);
+                    int roll = _rng.Next(100);
+                    EnterState(roll < 35 ? PetState.BellyRoll : (roll < 70 ? PetState.Play : PetState.Sit));
                 }
             }
         }
@@ -467,20 +468,24 @@ namespace FrenchiePet
                 }
                 else if (relY < 0.28f)
                 {
-                    // Ear poke -> curious head turn
+                    // Ear poke -> curious head turn or happy ear scratch
                     _settings.PetsCount++;
                     _needs.OnSocialInteraction(10f);
                     SetSquash(0.92f, 1.08f);
                     _facingRight = !_facingRight;
                     SpawnEmotion(ParticleKind.Question);
-                    if (_state == PetState.Sleep || _state == PetState.GoingToBed)
+                    if (_rng.Next(100) < 35 && _state != PetState.Fetching && _state != PetState.Eating && _state != PetState.LaserChase)
+                    {
+                        EnterState(PetState.EarScratch);
+                    }
+                    else if (_state == PetState.Sleep || _state == PetState.GoingToBed)
                     {
                         EnterState(PetState.Sit);
                     }
                 }
                 else
                 {
-                    // Back / belly rub -> hearts & happy grunt
+                    // Back / belly rub -> belly roll, hearts & happy grunt
                     _settings.PetsCount++;
                     _needs.OnSocialInteraction(15f);
                     SetSquash(1.14f, 0.86f);
@@ -491,7 +496,7 @@ namespace FrenchiePet
                         _state != PetState.CleaningCrumbs && _state != PetState.Drinking &&
                         _state != PetState.CarryingTreasure && _state != PetState.LaserChase)
                     {
-                        EnterState(_rng.Next(2) == 0 ? PetState.Play : PetState.Sit);
+                        EnterState(_rng.Next(100) < 55 ? PetState.BellyRoll : (_rng.Next(2) == 0 ? PetState.Play : PetState.Sit));
                     }
                 }
             }
