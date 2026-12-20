@@ -1,4 +1,5 @@
 import AppKit
+import CoreAudio
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
@@ -11,9 +12,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let weatherService = WeatherService()
     private var weatherTimer: Timer?
     private var timer: Timer?
+    private var currentTimerInterval: TimeInterval = 1.0 / 30.0
+    private var activeScreen: NSScreen?
     private var callCheckAccum: Double = 0
     private var lastTick: TimeInterval = ProcessInfo.processInfo.systemUptime
     private var escMonitor: Any?
+    private var lastPetRenderHash: Int = 0
+    private var lastOverlayRenderHash: Int = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let atlas = SpriteAtlas() else {
@@ -25,11 +30,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
 
-        let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        activeScreen = NSScreen.screens.first ?? NSScreen.main
+        let screenFrame = activeScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         engine = PetEngine(atlas: atlas, initialScreen: screenFrame)
 
         overlayWindow = OverlayWindow(screenFrame: screenFrame)
         overlayView = WorldOverlayView(frame: NSRect(origin: .zero, size: screenFrame.size), engine: engine)
+        overlayView.onBedClicked = { [weak self] in
+            guard let self = self else { return }
+            self.engine.toggleQuietMode(screen: self.currentScreen)
+        }
+        overlayView.onFoodBowlClicked = { [weak self] in
+            guard let self = self else { return }
+            self.engine.feedNow(screen: self.currentScreen)
+        }
+        overlayView.onWaterBowlClicked = { [weak self] in
+            guard let self = self else { return }
+            self.engine.triggerAction(.drinking, screen: self.currentScreen)
+        }
         overlayWindow.contentView = overlayView
         overlayWindow.orderFrontRegardless()
 
@@ -40,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         petWindow.contentView = petView
         petWindow.onEscapePressed = { [weak self] in
             self?.engine.stopLaser()
+            self?.syncLaserEscMonitor()
         }
         syncPetWindowFrame()
         petWindow.orderFrontRegardless()
@@ -58,15 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusMenu.delegate = self
         statusItem.menu = statusMenu
 
-        // Global Esc monitor so Escape stops laser pointer even when another app has focus
-        escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 {
-                DispatchQueue.main.async {
-                    self?.engine.stopLaser()
-                }
-            }
-        }
-
+        // Global Esc monitor is attached only while laser pointer is active (syncLaserEscMonitor)
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(screenParametersChanged),
@@ -75,11 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
 
         lastTick = ProcessInfo.processInfo.systemUptime
-        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            self?.tick()
-        }
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        scheduleTimer(interval: 1.0 / 30.0)
 
         if engine.settings.autoWeather {
             refreshWeather(force: true)
@@ -99,13 +106,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         weatherTimer?.invalidate()
         if let m = escMonitor {
             NSEvent.removeMonitor(m)
+            escMonitor = nil
         }
     }
 
+    private func scheduleTimer(interval: TimeInterval) {
+        if abs(interval - currentTimerInterval) < 0.002 && timer != nil { return }
+        timer?.invalidate()
+        currentTimerInterval = interval
+        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private func syncLaserEscMonitor() {
+        if engine.laserActive && escMonitor == nil {
+            escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                if event.keyCode == 53 {
+                    DispatchQueue.main.async {
+                        self?.engine.stopLaser()
+                        self?.syncLaserEscMonitor()
+                    }
+                }
+            }
+        } else if !engine.laserActive, let m = escMonitor {
+            NSEvent.removeMonitor(m)
+            escMonitor = nil
+        }
+    }
+
+    private func resolveActiveScreenFrame() -> NSRect {
+        if let current = activeScreen, NSScreen.screens.contains(current) {
+            return current.visibleFrame
+        }
+        activeScreen = NSScreen.screens.first ?? NSScreen.main
+        return activeScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+    }
+
     @objc private func screenParametersChanged() {
-        let screenFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        activeScreen = NSScreen.screens.first { s in
+            s.visibleFrame.contains(engine.position)
+        } ?? NSScreen.screens.first ?? NSScreen.main
+        let screenFrame = resolveActiveScreenFrame()
         overlayWindow.setFrame(screenFrame, display: false)
         overlayView.frame = NSRect(origin: .zero, size: screenFrame.size)
+        overlayView.needsDisplay = true
     }
 
     private func tick() {
@@ -113,21 +160,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let dt = max(0.001, now - lastTick)
         lastTick = now
 
-        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        if engine.state == .dragging {
+            let mouse = NSEvent.mouseLocation
+            if let hit = NSScreen.screens.first(where: { $0.frame.contains(mouse) }), hit != activeScreen {
+                activeScreen = hit
+            }
+        }
+
+        let screen = resolveActiveScreenFrame()
         if overlayWindow.frame != screen {
             overlayWindow.setFrame(screen, display: false)
             overlayView.frame = NSRect(origin: .zero, size: screen.size)
+            lastOverlayRenderHash = 0
         }
 
-        engine.update(dt: dt, screen: screen, mouse: NSEvent.mouseLocation)
+        let mouse = NSEvent.mouseLocation
+        let overBed = engine.settings.showBed && !(engine.state == .sleep && engine.atlas.hasBuiltInSleepBed)
+            && WorldOverlayView.bedRect(in: screen, engine: engine).insetBy(dx: -4, dy: -4).contains(mouse)
+        let overFood = engine.settings.showFoodBowl
+            && WorldOverlayView.foodBowlRect(in: screen, engine: engine).insetBy(dx: -4, dy: -4).contains(mouse)
+        let overWater = engine.settings.showWaterBowl
+            && WorldOverlayView.waterBowlRect(in: screen, engine: engine).insetBy(dx: -4, dy: -4).contains(mouse)
+        let wantOverlayClick = overBed || overFood || overWater
+        if overlayWindow.ignoresMouseEvents == wantOverlayClick {
+            overlayWindow.ignoresMouseEvents = !wantOverlayClick
+        }
+
+        engine.update(dt: dt, screen: screen, mouse: mouse)
+        syncLaserEscMonitor()
+
         callCheckAccum += dt
         if callCheckAccum >= 2.5 {
             callCheckAccum = 0
             updateCallQuietState(screen: screen)
         }
+
+        let hasDynamicOverlay = !engine.particles.isEmpty
+            || engine.activeToy != nil
+            || engine.activeBug != nil
+            || engine.balloon != nil
+            || engine.tugRope != nil
+            || engine.laserActive
+            || engine.isRaining
+            || engine.isSnowing
+            || !engine.crumbs.isEmpty
+            || engine.treasure != nil
+        let isCalmState = (engine.state == .sleep || engine.state == .sleepFloor || engine.state == .idle || engine.state == .sit)
+        let desiredInterval: TimeInterval = (isCalmState && !hasDynamicOverlay) ? (1.0 / 10.0) : (1.0 / 30.0)
+        scheduleTimer(interval: desiredInterval)
+
         syncPetWindowFrame()
-        petView.needsDisplay = true
-        overlayView.needsDisplay = true
+
+        var petHash = Hasher()
+        petHash.combine(engine.currentClipKey)
+        petHash.combine(engine.frameIndex)
+        petHash.combine(engine.facingRight)
+        petHash.combine(Int(round(engine.position.x)))
+        petHash.combine(Int(round(engine.position.y)))
+        petHash.combine(Int(round(engine.digBurrowProgress * 100)))
+        petHash.combine(engine.settings.thoughtBubbles)
+        petHash.combine(engine.state)
+        let newPetHash = petHash.finalize()
+        if newPetHash != lastPetRenderHash {
+            lastPetRenderHash = newPetHash
+            petView.needsDisplay = true
+        }
+
+        var overlayHash = Hasher()
+        overlayHash.combine(engine.settings.showBed)
+        overlayHash.combine(engine.settings.showFoodBowl)
+        overlayHash.combine(engine.settings.showWaterBowl)
+        overlayHash.combine(engine.showUmbrella)
+        overlayHash.combine(Double(engine.settings.scale))
+        overlayHash.combine(engine.state == .sleep && engine.atlas.hasBuiltInSleepBed)
+        overlayHash.combine(engine.particles.count)
+        overlayHash.combine(engine.crumbs.count)
+        overlayHash.combine(engine.activeToy != nil)
+        overlayHash.combine(engine.activeBug != nil)
+        overlayHash.combine(engine.balloon != nil)
+        overlayHash.combine(engine.tugRope != nil)
+        overlayHash.combine(engine.treasure != nil)
+        overlayHash.combine(engine.laserActive)
+        let newOverlayHash = overlayHash.finalize()
+        if hasDynamicOverlay || newOverlayHash != lastOverlayRenderHash {
+            lastOverlayRenderHash = newOverlayHash
+            overlayView.needsDisplay = true
+        }
     }
 
     private func updateCallQuietState(screen: NSRect) {
@@ -141,7 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
 
-        let active = isCallWindowOrAppActive()
+        let active = isMicrophoneInUse()
         if active && !engine.quietMode && !engine.sleepingFromCall {
             engine.sleepingFromCall = true
             engine.toggleQuietMode(screen: screen)
@@ -153,19 +271,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func isCallWindowOrAppActive() -> Bool {
-        guard let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+    private func isMicrophoneInUse() -> Bool {
+        var deviceID = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let devStatus = AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &address,
+            0,
+            nil,
+            &size,
+            &deviceID
+        )
+        guard devStatus == noErr, deviceID != kAudioObjectUnknown else {
             return false
         }
-        let callKeywords = ["zoom meeting", "google meet", "meet - ", "microsoft teams", "is sharing your screen", "sharing screen"]
-        for info in windowList {
-            let title = (info[kCGWindowName as String] as? String ?? "").lowercased()
-            if title.isEmpty { continue }
-            for kw in callKeywords {
-                if title.contains(kw) { return true }
-            }
-        }
-        return false
+
+        var isRunning: UInt32 = 0
+        var runSize = UInt32(MemoryLayout<UInt32>.size)
+        var runAddress = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+            mScope: kAudioDevicePropertyScopeInput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let runStatus = AudioObjectGetPropertyData(
+            deviceID,
+            &runAddress,
+            0,
+            nil,
+            &runSize,
+            &isRunning
+        )
+        return runStatus == noErr && isRunning != 0
     }
 
     private func syncPetWindowFrame() {
@@ -299,6 +440,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             weatherTitle = Strings.optAutoWeather
         }
         addToggleItem(to: settingsMenu, title: weatherTitle, checked: engine.settings.autoWeather, action: #selector(toggleAutoWeather))
+        addActionItem(to: settingsMenu, title: Strings.optRefreshLocation, action: #selector(refreshWeatherLocation))
         addToggleItem(to: settingsMenu, title: Strings.optThoughtBubbles, checked: engine.settings.thoughtBubbles, action: #selector(toggleThoughts))
         addToggleItem(to: settingsMenu, title: Strings.optPauseInCalls, checked: engine.settings.pauseInCalls, action: #selector(togglePauseInCalls))
         addToggleItem(to: settingsMenu, title: Strings.optStartup, checked: isStartupEnabled, action: #selector(toggleStartup))
@@ -340,7 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Menu Actions
 
     private var currentScreen: NSRect {
-        NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        resolveActiveScreenFrame()
     }
 
     @objc private func toggleQuiet() { engine.toggleQuietMode(screen: currentScreen) }
@@ -359,7 +501,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func spawnButterfly() { engine.spawnBug(kind: .butterfly, screen: currentScreen) }
     @objc private func spawnFirefly() { engine.spawnBug(kind: .firefly, screen: currentScreen) }
     @objc private func startTugOfWar() { engine.startTugOfWar(screen: currentScreen, mouse: NSEvent.mouseLocation) }
-    @objc private func toggleLaser() { engine.toggleLaser(mouse: NSEvent.mouseLocation) }
+    @objc private func toggleLaser() {
+        engine.toggleLaser(mouse: NSEvent.mouseLocation)
+        syncLaserEscMonitor()
+    }
     @objc private func clearToys() { engine.clearToys() }
 
     private func refreshWeather(force: Bool) {
@@ -388,6 +533,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleAutoWeather() {
         engine.settings.autoWeather.toggle()
         engine.settings.save()
+        if engine.settings.autoWeather {
+            refreshWeather(force: true)
+        }
+    }
+    @objc private func refreshWeatherLocation() {
+        weatherService.resetCachedLocation()
         if engine.settings.autoWeather {
             refreshWeather(force: true)
         }
@@ -422,11 +573,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if isStartupEnabled {
             try? FileManager.default.removeItem(at: launchAgentURL)
         } else {
+            let bundlePath = Bundle.main.bundlePath
+            if bundlePath.hasPrefix("/Volumes/") || bundlePath.contains("/AppTranslocation/") {
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = Strings.startupMoveWarningTitle
+                alert.informativeText = Strings.startupMoveWarningBody
+                alert.runModal()
+                return
+            }
             let dir = launchAgentURL.deletingLastPathComponent()
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let plist: [String: Any] = [
                 "Label": "com.minifilip.pet",
-                "ProgramArguments": ["/usr/bin/open", "-a", Bundle.main.bundlePath],
+                "ProgramArguments": ["/usr/bin/open", "-a", bundlePath],
                 "RunAtLoad": true
             ]
             if let data = try? PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0) {

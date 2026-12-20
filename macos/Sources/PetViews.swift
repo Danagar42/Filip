@@ -55,6 +55,9 @@ final class PetWindow: NSWindow {
 
 final class WorldOverlayView: NSView {
     unowned let engine: PetEngine
+    var onBedClicked: (() -> Void)?
+    var onFoodBowlClicked: (() -> Void)?
+    var onWaterBowlClicked: (() -> Void)?
 
     init(frame: NSRect, engine: PetEngine) {
         self.engine = engine
@@ -63,11 +66,44 @@ final class WorldOverlayView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    static func bedRect(in screen: CGRect, engine: PetEngine) -> NSRect {
+        let p = engine.bedPosition(in: screen)
+        let w: CGFloat = 96 * engine.settings.scale
+        let h: CGFloat = 24 * engine.settings.scale
+        return NSRect(x: p.x - w / 2, y: p.y + 2, width: w, height: h)
+    }
+
+    static func foodBowlRect(in screen: CGRect, engine: PetEngine) -> NSRect {
+        let p = engine.foodBowlPosition(in: screen)
+        let w: CGFloat = 44 * engine.settings.scale
+        let h: CGFloat = 18 * engine.settings.scale
+        return NSRect(x: p.x - w / 2, y: p.y + 2, width: w, height: h)
+    }
+
+    static func waterBowlRect(in screen: CGRect, engine: PetEngine) -> NSRect {
+        let p = engine.waterBowlPosition(in: screen)
+        let w: CGFloat = 44 * engine.settings.scale
+        let h: CGFloat = 18 * engine.settings.scale
+        return NSRect(x: p.x - w / 2, y: p.y + 2, width: w, height: h)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let screen = window?.frame else { return }
+        let pt = NSEvent.mouseLocation
+        if engine.settings.showBed && Self.bedRect(in: screen, engine: engine).insetBy(dx: -6, dy: -6).contains(pt) {
+            onBedClicked?()
+        } else if engine.settings.showFoodBowl && Self.foodBowlRect(in: screen, engine: engine).insetBy(dx: -6, dy: -6).contains(pt) {
+            onFoodBowlClicked?()
+        } else if engine.settings.showWaterBowl && Self.waterBowlRect(in: screen, engine: engine).insetBy(dx: -6, dy: -6).contains(pt) {
+            onWaterBowlClicked?()
+        }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let origin = window?.frame.origin else { return }
         let screen = window?.frame ?? bounds
 
-        if engine.settings.showBed {
+        if engine.settings.showBed && !(engine.state == .sleep && engine.atlas.hasBuiltInSleepBed) {
             let p = toLocal(engine.bedPosition(in: screen), windowOrigin: origin)
             drawBed(at: p, scale: engine.settings.scale)
         }
@@ -368,6 +404,7 @@ final class PetCanvasView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
+        NSGraphicsContext.current?.imageInterpolation = .none
         let size = bounds.size
         let isBurrowing = engine.state == .digging && engine.digThroughScreen &&
             (engine.digThroughPhase == .sinking || engine.digThroughPhase == .underground)
@@ -440,29 +477,33 @@ final class PetCanvasView: NSView {
         dragStartScreenPoint = pt
         lastDragScreenPoint = pt
         didDragMove = false
-        engine.beginDrag()
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let screen = NSScreen.main?.visibleFrame else { return }
+        let screen = (window?.screen ?? NSScreen.screens.first ?? NSScreen.main)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let pt = NSEvent.mouseLocation
         let dx = pt.x - lastDragScreenPoint.x
         let dy = pt.y - lastDragScreenPoint.y
         lastDragScreenPoint = pt
 
-        if hypot(pt.x - dragStartScreenPoint.x, pt.y - dragStartScreenPoint.y) > 5 {
+        if !didDragMove && hypot(pt.x - dragStartScreenPoint.x, pt.y - dragStartScreenPoint.y) > 5 {
             didDragMove = true
+            engine.beginDrag()
         }
-        engine.dragMoved(deltaX: dx, deltaY: dy, screen: screen)
+        if didDragMove {
+            engine.dragMoved(deltaX: dx, deltaY: dy, screen: screen)
+        }
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let screen = NSScreen.main?.visibleFrame else { return }
+        let screen = (window?.screen ?? NSScreen.screens.first ?? NSScreen.main)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         if didDragMove {
             engine.endDrag(screen: screen)
         } else {
-            engine.endDrag(screen: screen)
-            engine.petByUser(isDoubleClick: event.clickCount >= 2)
+            let localPt = convert(event.locationInWindow, from: nil)
+            engine.petByUser(at: localPt, size: bounds.size, isDoubleClick: event.clickCount >= 2)
         }
     }
 

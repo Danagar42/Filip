@@ -7,6 +7,7 @@ final class SpriteAtlas {
     private(set) var rows: Int = 15
     private(set) var cols: Int = 4
     private(set) var frameSize: CGSize = CGSize(width: 120, height: 120)
+    private(set) var hasBuiltInSleepBed: Bool = false
 
     private var rightFrames: [Int: [NSImage]] = [:]
     private var leftFrames: [Int: [NSImage]] = [:]
@@ -47,56 +48,86 @@ final class SpriteAtlas {
         let cellW = sheet.width / cols
         let cellH = sheet.height / rows
 
-        var rawCells: [[CGImage?]] = Array(repeating: Array(repeating: nil, count: cols), count: rows)
-        var minX = cellW
-        var minY = cellH
-        var maxX = 0
-        var maxY = 0
+        var trimmedCells: [[CGImage?]] = Array(repeating: Array(repeating: nil, count: cols), count: rows)
+        var maxTrimW = 1
+        var maxTrimH = 1
 
         for r in 0..<rows {
             for c in 0..<cols {
                 let rect = CGRect(x: c * cellW, y: r * cellH, width: cellW, height: cellH)
                 guard let cropped = sheet.cropping(to: rect) else { continue }
-                rawCells[r][c] = cropped
-                if let bounds = nonTransparentBounds(of: cropped) {
-                    minX = min(minX, Int(bounds.minX))
-                    minY = min(minY, Int(bounds.minY))
-                    maxX = max(maxX, Int(bounds.maxX))
-                    maxY = max(maxY, Int(bounds.maxY))
+                if let bounds = nonTransparentBounds(of: cropped),
+                   let trimmed = cropped.cropping(to: bounds) {
+                    trimmedCells[r][c] = trimmed
+                    maxTrimW = max(maxTrimW, trimmed.width)
+                    maxTrimH = max(maxTrimH, trimmed.height)
+                } else {
+                    trimmedCells[r][c] = cropped
+                    maxTrimW = max(maxTrimW, cropped.width)
+                    maxTrimH = max(maxTrimH, cropped.height)
                 }
             }
         }
 
-        if maxX <= minX || maxY <= minY {
-            minX = 0; minY = 0; maxX = cellW; maxY = cellH
-        }
-
-        let pad = 4
-        let cropX = max(0, minX - pad)
-        let cropY = max(0, minY - pad)
-        let cropW = min(cellW - cropX, (maxX - minX) + pad * 2)
-        let cropH = min(cellH - cropY, (maxY - minY) + pad * 2)
-        let trimRect = CGRect(x: cropX, y: cropY, width: max(1, cropW), height: max(1, cropH))
-
         let targetHeight: CGFloat = 124.0
-        let aspect = CGFloat(trimRect.width) / CGFloat(trimRect.height)
+        let aspect = CGFloat(maxTrimW) / CGFloat(maxTrimH)
         let targetWidth = round(targetHeight * aspect)
         self.frameSize = CGSize(width: targetWidth, height: targetHeight)
+        let scale = targetHeight / CGFloat(maxTrimH)
+
+        if rows > 4, let sleepCell = trimmedCells[4][0] {
+            hasBuiltInSleepBed = detectOrangeBed(in: sleepCell)
+        }
 
         for r in 0..<rows {
             var rList: [NSImage] = []
             var lList: [NSImage] = []
             for c in 0..<cols {
-                guard let cell = rawCells[r][c],
-                      let trimmed = cell.cropping(to: trimRect) else { continue }
-                let rightImg = renderNSImage(from: trimmed, size: frameSize, flippedHorizontal: false)
-                let leftImg = renderNSImage(from: trimmed, size: frameSize, flippedHorizontal: true)
+                guard let trimmed = trimmedCells[r][c] else { continue }
+                let rightImg = renderNSImage(from: trimmed, canvasSize: frameSize, scale: scale, flippedHorizontal: false)
+                let leftImg = renderNSImage(from: trimmed, canvasSize: frameSize, scale: scale, flippedHorizontal: true)
                 rList.append(rightImg)
                 lList.append(leftImg)
             }
             rightFrames[r] = rList
             leftFrames[r] = lList
         }
+    }
+
+    private func detectOrangeBed(in image: CGImage) -> Bool {
+        let w = image.width
+        let h = image.height
+        let bytesPerRow = w * 4
+        var pixels = [UInt8](repeating: 0, count: h * bytesPerRow)
+        guard let ctx = CGContext(
+            data: &pixels,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return false }
+
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var opaqueCount = 0
+        var orangeCount = 0
+        for y in 0..<h {
+            let rowOffset = y * bytesPerRow
+            for x in 0..<w {
+                let idx = rowOffset + x * 4
+                let a = pixels[idx + 3]
+                if a < 128 { continue }
+                opaqueCount += 1
+                let r = Int(pixels[idx])
+                let g = Int(pixels[idx + 1])
+                let b = Int(pixels[idx + 2])
+                if r >= 175 && g >= 70 && g <= 190 && b <= 95 && (r - b) >= 85 {
+                    orangeCount += 1
+                }
+            }
+        }
+        return opaqueCount > 0 && orangeCount > 60 && (orangeCount * 100 / opaqueCount) >= 4
     }
 
     private func nonTransparentBounds(of image: CGImage) -> CGRect? {
@@ -134,16 +165,20 @@ final class SpriteAtlas {
         return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
     }
 
-    private func renderNSImage(from cgImage: CGImage, size: CGSize, flippedHorizontal: Bool) -> NSImage {
-        let img = NSImage(size: size)
+    private func renderNSImage(from cgImage: CGImage, canvasSize: CGSize, scale: CGFloat, flippedHorizontal: Bool) -> NSImage {
+        let img = NSImage(size: canvasSize)
         img.lockFocus()
         if let ctx = NSGraphicsContext.current?.cgContext {
-            ctx.interpolationQuality = .high
+            ctx.interpolationQuality = .none
+            let drawW = CGFloat(cgImage.width) * scale
+            let drawH = CGFloat(cgImage.height) * scale
+            let drawX = (canvasSize.width - drawW) * 0.5
+            let drawY: CGFloat = 0
             if flippedHorizontal {
-                ctx.translateBy(x: size.width, y: 0)
+                ctx.translateBy(x: canvasSize.width, y: 0)
                 ctx.scaleBy(x: -1, y: 1)
             }
-            ctx.draw(cgImage, in: CGRect(origin: .zero, size: size))
+            ctx.draw(cgImage, in: CGRect(x: drawX, y: drawY, width: drawW, height: drawH))
         }
         img.unlockFocus()
         return img

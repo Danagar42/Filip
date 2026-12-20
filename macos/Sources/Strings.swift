@@ -4,8 +4,28 @@ enum Strings {
     private static let englishKey = "MiniFilip.UseEnglish"
 
     static var useEnglish: Bool {
-        get { UserDefaults.standard.bool(forKey: englishKey) }
+        get {
+            if UserDefaults.standard.object(forKey: englishKey) == nil {
+                let preferred = Locale.preferredLanguages.first?.lowercased() ?? "en"
+                return !preferred.hasPrefix("uk")
+            }
+            return UserDefaults.standard.bool(forKey: englishKey)
+        }
         set { UserDefaults.standard.set(newValue, forKey: englishKey) }
+    }
+
+    static var optRefreshLocation: String {
+        useEnglish ? "Refresh Location (IP)" : "Оновити місто (IP)"
+    }
+
+    static var startupMoveWarningTitle: String {
+        useEnglish ? "Move Mini Filip to Applications" : "Перемістіть Міні Філіпа в Applications"
+    }
+
+    static var startupMoveWarningBody: String {
+        useEnglish
+            ? "Please drag MiniFilip.app into the Applications folder before enabling Start with macOS."
+            : "Будь ласка, спочатку перетягніть MiniFilip.app у папку Applications (Програми), а потім увімкніть автозапуск."
     }
 
     static var petName: String { useEnglish ? "Mini Filip" : "Міні Філіп" }

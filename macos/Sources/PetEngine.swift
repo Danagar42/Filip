@@ -47,6 +47,12 @@ final class PetEngine {
 
     // Drag & shake tracking
     private var dragShakeReversals: Int = 0
+    private var lastPetRubX: CGFloat = 0
+    private var lastPetRubDir: Int = 0
+    private var petRubCount: Int = 0
+    private var petRubTravel: CGFloat = 0
+    private var lastPetRewardTime: TimeInterval = 0
+    private var hoverOutsideAccum: Double = 0
     private var lastDragDeltaSign: Int = 0
     private var dragShakeTimer: Double = 0
     private var needsSaveAccum: Double = 0
@@ -151,6 +157,9 @@ final class PetEngine {
                 enterState(.laserChase, duration: 999)
             }
         }
+
+        // Hover petting (without clicking)
+        handleHover(at: mouse, dt: clampedDt)
 
         // Update world props & weather
         updateWeatherParticles(dt: clampedDt, screen: screen, floorY: floorY)
@@ -781,9 +790,77 @@ final class PetEngine {
         }
     }
 
+    func handleHover(at mouse: CGPoint, dt: Double) {
+        if quietMode || state == .dragging || state == .falling || state == .jump {
+            petRubCount = 0
+            petRubTravel = 0
+            lastPetRubDir = 0
+            return
+        }
+        let sz = displaySize
+        let padX: CGFloat = 14 * settings.scale
+        let padY: CGFloat = 10 * settings.scale
+        let hitRect = CGRect(
+            x: position.x - sz.width * 0.5 - padX,
+            y: position.y - padY,
+            width: sz.width + padX * 2,
+            height: sz.height + padY * 2
+        )
+        guard hitRect.contains(mouse) else {
+            hoverOutsideAccum += dt
+            if hoverOutsideAccum > 0.7 {
+                petRubCount = 0
+                petRubTravel = 0
+                lastPetRubDir = 0
+            }
+            return
+        }
+        hoverOutsideAccum = 0
+        let dx = mouse.x - lastPetRubX
+        if abs(dx) >= 4 {
+            petRubTravel += abs(dx)
+            let dir = dx > 0 ? 1 : -1
+            if lastPetRubDir != 0 && dir != lastPetRubDir {
+                petRubCount += 1
+            }
+            lastPetRubDir = dir
+            lastPetRubX = mouse.x
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if (petRubCount >= 2 || petRubTravel >= 85 * settings.scale) && (now - lastPetRewardTime) > 1.2 {
+            petRubCount = 0
+            petRubTravel = 0
+            lastPetRewardTime = now
+            needs.onPetted()
+            spawnBurst(kind: .heart, count: 3, at: CGPoint(x: position.x, y: position.y + sz.height * 0.78))
+            if state == .idle || state == .sit {
+                enterState(.play, duration: 1.8)
+            }
+        }
+    }
+
     func petByUser(isDoubleClick: Bool) {
+        petByUser(at: CGPoint(x: displaySize.width * 0.5, y: displaySize.height * 0.5), size: displaySize, isDoubleClick: isDoubleClick)
+    }
+
+    func petByUser(at localPoint: CGPoint, size: CGSize, isDoubleClick: Bool) {
         needs.onPetted()
-        spawnBurst(kind: .heart, count: isDoubleClick ? 5 : 3, at: CGPoint(x: position.x, y: position.y + displaySize.height * 0.75))
+        let relY = max(0, min(1, localPoint.y / max(1, size.height)))
+        let rawRelX = max(0, min(1, localPoint.x / max(1, size.width)))
+        let forwardRelX = facingRight ? rawRelX : (1 - rawRelX)
+
+        if !isDoubleClick && forwardRelX >= 0.58 && relY >= 0.35 && relY <= 0.72 {
+            // Nose boop -> gentle puff!
+            spawnParticle(kind: .dust, at: CGPoint(x: position.x + (facingRight ? 26 : -26), y: position.y + size.height * 0.52), vx: facingRight ? 36 : -36, vy: 8)
+            spawnBurst(kind: .star, count: 2, at: CGPoint(x: position.x, y: position.y + size.height * 0.78))
+        } else if !isDoubleClick && relY >= 0.72 {
+            // Ear poke -> curious flip
+            facingRight.toggle()
+            spawnBurst(kind: .heart, count: 2, at: CGPoint(x: position.x, y: position.y + size.height * 0.82))
+        } else {
+            spawnBurst(kind: .heart, count: isDoubleClick ? 5 : 3, at: CGPoint(x: position.x, y: position.y + size.height * 0.75))
+        }
+
         if isDoubleClick && !quietMode {
             jumpUp(vx: 0)
         } else if state == .idle || state == .sit {
@@ -995,8 +1072,14 @@ final class PetEngine {
             return
         }
         bal.phase += dt * 2.5
+        let windDrift: CGFloat
+        if settings.autoWeather, let w = weather, w.windSpeedKmh >= 6.0 {
+            windDrift = CGFloat(min(42.0, (w.windSpeedKmh - 6.0) * 1.1)) * settings.scale
+        } else {
+            windDrift = 0
+        }
         bal.velocity.dy -= 130.0 * CGFloat(dt)
-        bal.velocity.dx += CGFloat(sin(bal.phase) * 14.0) * CGFloat(dt)
+        bal.velocity.dx += (CGFloat(sin(bal.phase) * 14.0) + windDrift) * CGFloat(dt)
         bal.position.x += bal.velocity.dx * CGFloat(dt)
         bal.position.y += bal.velocity.dy * CGFloat(dt)
 

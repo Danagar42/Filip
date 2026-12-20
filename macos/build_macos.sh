@@ -14,11 +14,11 @@ mkdir -p "$DIST_DIR" "$BUILD_TMP" "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Cont
 SOURCES=("$MACOS_DIR/Sources/"*.swift)
 
 echo "Compiling arm64..."
-swiftc -O -target arm64-apple-macosx12.0 -framework Cocoa -framework CoreGraphics \
+swiftc -O -target arm64-apple-macosx12.0 -framework Cocoa -framework CoreGraphics -framework CoreAudio \
   -o "$BUILD_TMP/${APP_NAME}_arm64" "${SOURCES[@]}"
 
 echo "Compiling x86_64..."
-swiftc -O -target x86_64-apple-macosx12.0 -framework Cocoa -framework CoreGraphics \
+swiftc -O -target x86_64-apple-macosx12.0 -framework Cocoa -framework CoreGraphics -framework CoreAudio \
   -o "$BUILD_TMP/${APP_NAME}_x86_64" "${SOURCES[@]}"
 
 echo "Creating Universal Binary..."
@@ -94,7 +94,11 @@ sips -z 512 512   "$BASE_PNG" --out "$ICONSET/icon_512x512.png" >/dev/null
 cp "$BASE_PNG"                      "$ICONSET/icon_512x512@2x.png"
 iconutil -c icns "$ICONSET" -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 
-cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
+APP_VERSION="$(sed -n 's/.*AssemblyVersion("\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' "$ROOT_DIR/AssemblyInfo.cs" | head -n 1)"
+if [ -z "$APP_VERSION" ]; then APP_VERSION="1.3.0"; fi
+echo "Bundle version: $APP_VERSION"
+
+cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -106,9 +110,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key>
     <string>com.minifilip.pet</string>
     <key>CFBundleVersion</key>
-    <string>1.0.0</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleExecutable</key>
