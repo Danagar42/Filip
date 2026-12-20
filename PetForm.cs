@@ -123,6 +123,10 @@ namespace FrenchiePet
         private float _plannedJumpVelX = 0f;
         private float _plannedJumpVelY = 0f;
         private double _windowJumpCooldownMs = 8000.0;
+        private int _winShakeLastDir = 0;
+        private int _winShakeReversals = 0;
+        private double _winShakeTimerMs = 0;
+        private double _winClingCooldownMs = 0;
 
         // Fetch cycle state
         private ToyProp _fetchTarget;

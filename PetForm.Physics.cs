@@ -7,10 +7,65 @@ namespace FrenchiePet
 {
     internal sealed partial class PetForm
     {
+        internal enum WindowShakeOutcome
+        {
+            None,
+            Cling,
+            FallOff
+        }
+
+        internal static WindowShakeOutcome EvaluateWindowShake(int dx, int dy, double dtMs, float pScale, ref int lastDir, ref int reversals, ref double windowMs)
+        {
+            float scale = pScale < 0.5f ? 0.5f : pScale;
+            if (dy >= (int)Math.Round(90f * scale))
+            {
+                lastDir = 0;
+                reversals = 0;
+                windowMs = 0;
+                return WindowShakeOutcome.FallOff;
+            }
+
+            windowMs += dtMs;
+            if (windowMs > 1200.0)
+            {
+                lastDir = 0;
+                reversals = 0;
+                windowMs = 0;
+            }
+
+            int minDx = (int)Math.Round(10f * scale);
+            if (Math.Abs(dx) >= minDx)
+            {
+                int dir = dx > 0 ? 1 : -1;
+                if (lastDir != 0 && dir != lastDir)
+                {
+                    reversals++;
+                    windowMs = 0;
+                }
+                lastDir = dir;
+            }
+
+            if (reversals >= 5)
+            {
+                lastDir = 0;
+                reversals = 0;
+                windowMs = 0;
+                return WindowShakeOutcome.FallOff;
+            }
+            if (reversals >= 2)
+            {
+                return WindowShakeOutcome.Cling;
+            }
+            return WindowShakeOutcome.None;
+        }
+
         private void DetachFromWindow(bool startFallingIfAirborne)
         {
             _perchedWindow = IntPtr.Zero;
             _perchedRect = Rectangle.Empty;
+            _winShakeLastDir = 0;
+            _winShakeReversals = 0;
+            _winShakeTimerMs = 0;
 
             if (startFallingIfAirborne)
             {
@@ -325,12 +380,27 @@ namespace FrenchiePet
                 return false;
             }
 
+            if (_winClingCooldownMs > 0) _winClingCooldownMs -= dtMs;
             int dx = newRect.Left - _perchedRect.Left;
             int dy = newRect.Top - _perchedRect.Top;
             if (dx != 0 || dy != 0)
             {
                 _posX += dx;
                 _posY += dy;
+            }
+
+            WindowShakeOutcome shake = EvaluateWindowShake(dx, dy, dtMs, PhysicsScale, ref _winShakeLastDir, ref _winShakeReversals, ref _winShakeTimerMs);
+            if (shake == WindowShakeOutcome.FallOff)
+            {
+                _dizzyPendingAfterDrag = true;
+                return false;
+            }
+            if (shake == WindowShakeOutcome.Cling && _winClingCooldownMs <= 0)
+            {
+                _winClingCooldownMs = 600.0;
+                SetSquash(1.20f, 0.78f);
+                SpawnSweatDrop();
+                SpawnEmotion(ParticleKind.Exclamation);
             }
 
             _perchedRect = newRect;

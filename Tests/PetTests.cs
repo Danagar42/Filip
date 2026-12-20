@@ -51,6 +51,7 @@ namespace FrenchiePet.Tests
             TestAdaptiveTickInterval();
             TestWindDriftAndRelativePropPosition();
             TestUserRoutineLearningAndTriggers();
+            TestWindowShakeClingAndFallOff();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -1089,6 +1090,22 @@ namespace FrenchiePet.Tests
             Assert(UserRoutineTracker.RecordLunchActivity(new DateTime(2026, 12, 3, 13, 25, 0), s), "Third lunch recorded");
             Assert(UserRoutineTracker.IsNearUsualLunch(new DateTime(2026, 12, 4, 13, 28, 0), s), "Detects usual lunch window");
             Assert(!UserRoutineTracker.IsNearUsualLunch(new DateTime(2026, 12, 4, 15, 0, 0), s), "Rejects lunch far from usual time");
+        }
+
+        private static void TestWindowShakeClingAndFallOff()
+        {
+            int lastDir = 0;
+            int reversals = 0;
+            double winMs = 0;
+
+            Assert(PetForm.EvaluateWindowShake(40, 0, 30, 1.0f, ref lastDir, ref reversals, ref winMs) == PetForm.WindowShakeOutcome.None, "Smooth drag returns None");
+            Assert(PetForm.EvaluateWindowShake(-25, 0, 30, 1.0f, ref lastDir, ref reversals, ref winMs) == PetForm.WindowShakeOutcome.None, "Single reversal returns None");
+            Assert(PetForm.EvaluateWindowShake(25, 0, 30, 1.0f, ref lastDir, ref reversals, ref winMs) == PetForm.WindowShakeOutcome.Cling, "2 reversals trigger Cling");
+            PetForm.EvaluateWindowShake(-25, 0, 30, 1.0f, ref lastDir, ref reversals, ref winMs);
+            PetForm.EvaluateWindowShake(25, 0, 30, 1.0f, ref lastDir, ref reversals, ref winMs);
+            Assert(PetForm.EvaluateWindowShake(-25, 0, 30, 1.0f, ref lastDir, ref reversals, ref winMs) == PetForm.WindowShakeOutcome.FallOff, "5 reversals trigger FallOff");
+
+            Assert(PetForm.EvaluateWindowShake(0, 100, 30, 1.0f, ref lastDir, ref reversals, ref winMs) == PetForm.WindowShakeOutcome.FallOff, "Sharp downward drop triggers FallOff");
         }
     }
 }
