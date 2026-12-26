@@ -68,7 +68,8 @@ jobs:
 
       - name: Write macOS metadata
         run: |
-          shasum -a 256 macos/dist/MiniFilip.dmg | awk '{print tolower($1)}' | tr -d '\n' > mac.sha256
+          cp macos/dist/MiniFilip.dmg MiniFilip.dmg
+          shasum -a 256 MiniFilip.dmg | awk '{print tolower($1)}' | tr -d '\n' > mac.sha256
           VER="$(sed -n 's/.*AssemblyVersion("\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' AssemblyInfo.cs | head -n 1)"
           if [ -z "$VER" ]; then VER="1.5.0"; fi
           printf '%s' "$VER" > mac.version
@@ -78,7 +79,7 @@ jobs:
         with:
           name: release-macos
           path: |
-            macos/dist/MiniFilip.dmg
+            MiniFilip.dmg
             mac.sha256
             mac.version
           if-no-files-found: error
