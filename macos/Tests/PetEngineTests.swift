@@ -166,14 +166,19 @@ func testUpdateCheckerSafetyAndSectionIsolation() {
     assertTrue(safeHttp != nil && safeHttp!.downloadUrl == UpdateChecker.fallbackDmgUrl, "Rejects http:// untrusted host")
 }
 
-testPomodoroAccuracyAt10Hz()
-testButterflyJumpNotCancelledOnSameTick()
-testManualActionsDisableChaseCursor()
-testDoubleClickWakesFromQuietModeAndCallDoesNotBreakPomodoro()
-testEatingAndDrinkingOn2560ScreenWaitForArrival()
-testNeedsBalanceMatchesSharedConfig()
-testWeatherParsingAndManualCityTtl()
-testUpdateCheckerSafetyAndSectionIsolation()
+@main
+enum PetEngineTestRunner {
+    static func main() {
+        testPomodoroAccuracyAt10Hz()
+        testButterflyJumpNotCancelledOnSameTick()
+        testManualActionsDisableChaseCursor()
+        testDoubleClickWakesFromQuietModeAndCallDoesNotBreakPomodoro()
+        testEatingAndDrinkingOn2560ScreenWaitForArrival()
+        testNeedsBalanceMatchesSharedConfig()
+        testWeatherParsingAndManualCityTtl()
+        testUpdateCheckerSafetyAndSectionIsolation()
 
-print("macOS tests passed: \(passed), failed: \(failed)")
-exit(failed == 0 ? 0 : 1)
+        print("macOS tests passed: \(passed), failed: \(failed)")
+        exit(failed == 0 ? 0 : 1)
+    }
+}
