@@ -322,6 +322,10 @@ namespace FrenchiePet
         protected virtual void OnDragStarted() { }
         protected virtual void OnDragReleased() { }
 
+        public virtual void RebuildForScale(float scale) { }
+
+        public virtual void ClampToWorkArea(Rectangle wa) { }
+
         protected Rectangle GetCurrentWorkArea()
         {
             Point center = new Point((int)Math.Round(CenterX), (int)Math.Round(CenterY));
@@ -2435,58 +2439,66 @@ namespace FrenchiePet
             int h = (int)Math.Round(38 * s);
 
             using (Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb))
-            using (Graphics g = Graphics.FromImage(bmp))
             {
-                g.Clear(Color.Transparent);
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-
-                int r = (int)Math.Round(10 * s);
-                Rectangle rect = new Rectangle(1, 1, w - 3, h - 3);
-                using (GraphicsPath path = CreateRoundedRectPath(rect, r))
+                bmp.SetResolution(96f, 96f);
+                using (Graphics g = Graphics.FromImage(bmp))
                 {
-                    using (SolidBrush bg = new SolidBrush(Color.FromArgb(244, 255, 250, 243)))
+                    g.Clear(Color.Transparent);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
+                    int r = (int)Math.Round(10 * s);
+                    Rectangle rect = new Rectangle(1, 1, w - 3, h - 3);
+                    using (GraphicsPath path = CreateRoundedRectPath(rect, r))
                     {
-                        g.FillPath(bg, path);
+                        using (SolidBrush bg = new SolidBrush(Color.FromArgb(244, 255, 250, 243)))
+                        {
+                            g.FillPath(bg, path);
+                        }
+                        using (Pen border = new Pen(Color.FromArgb(230, 214, 196, 178), 1.4f))
+                        {
+                            g.DrawPath(border, path);
+                        }
                     }
-                    using (Pen border = new Pen(Color.FromArgb(230, 214, 196, 178), 1.4f))
+
+                    string title = sessionNumber > 1
+                        ? string.Format("{0} #{1}  {2}", phaseLabel, sessionNumber, timeText)
+                        : string.Format("{0}  {1}", phaseLabel, timeText);
+
+                    using (Font f = new Font("Segoe UI", ComputePomodoroBadgeFontPx(s), FontStyle.Bold, GraphicsUnit.Pixel))
+                    using (SolidBrush ink = new SolidBrush(Color.FromArgb(255, 58, 42, 34)))
+                    using (StringFormat sf = new StringFormat())
                     {
-                        g.DrawPath(border, path);
+                        sf.Alignment = StringAlignment.Center;
+                        sf.LineAlignment = StringAlignment.Center;
+                        g.DrawString(title, f, ink, new RectangleF(4 * s, 2 * s, w - 8 * s, 21 * s), sf);
                     }
-                }
 
-                string title = sessionNumber > 1
-                    ? string.Format("{0} #{1}  {2}", phaseLabel, sessionNumber, timeText)
-                    : string.Format("{0}  {1}", phaseLabel, timeText);
-
-                using (Font f = new Font("Segoe UI", 8.5f * s, FontStyle.Bold, GraphicsUnit.Point))
-                using (SolidBrush ink = new SolidBrush(Color.FromArgb(255, 58, 42, 34)))
-                using (StringFormat sf = new StringFormat())
-                {
-                    sf.Alignment = StringAlignment.Center;
-                    sf.LineAlignment = StringAlignment.Center;
-                    g.DrawString(title, f, ink, new RectangleF(4 * s, 2 * s, w - 8 * s, 21 * s), sf);
-                }
-
-                int barX = (int)Math.Round(10 * s);
-                int barY = h - (int)Math.Round(11 * s);
-                int barW = w - barX * 2;
-                int barH = Math.Max(4, (int)Math.Round(5 * s));
-                using (SolidBrush track = new SolidBrush(Color.FromArgb(255, 232, 220, 206)))
-                {
-                    g.FillRectangle(track, barX, barY, barW, barH);
-                }
-                int fillW = (int)Math.Round(barW * Math.Max(0.0, Math.Min(1.0, progressRatio)));
-                if (fillW > 0)
-                {
-                    using (SolidBrush fill = new SolidBrush(Color.FromArgb(255, 230, 126, 34)))
+                    int barX = (int)Math.Round(10 * s);
+                    int barY = h - (int)Math.Round(11 * s);
+                    int barW = w - barX * 2;
+                    int barH = Math.Max(4, (int)Math.Round(5 * s));
+                    using (SolidBrush track = new SolidBrush(Color.FromArgb(255, 232, 220, 206)))
                     {
-                        g.FillRectangle(fill, barX, barY, fillW, barH);
+                        g.FillRectangle(track, barX, barY, barW, barH);
                     }
-                }
+                    int fillW = (int)Math.Round(barW * Math.Max(0.0, Math.Min(1.0, progressRatio)));
+                    if (fillW > 0)
+                    {
+                        using (SolidBrush fill = new SolidBrush(Color.FromArgb(255, 230, 126, 34)))
+                        {
+                            g.FillRectangle(fill, barX, barY, fillW, barH);
+                        }
+                    }
 
-                SetPropBitmap(bmp);
+                    SetPropBitmap(bmp);
+                }
             }
+        }
+
+        internal static float ComputePomodoroBadgeFontPx(float physicsScale)
+        {
+            return SettingsForm.ComputePixelFontSize(8.5f, physicsScale);
         }
 
         public void PositionAbove(float centerX, float topY, Rectangle workArea)
@@ -2554,6 +2566,24 @@ namespace FrenchiePet
             }
         }
 
+        public override void RebuildForScale(float scale)
+        {
+            _scale = Math.Max(0.6f, scale);
+            Rectangle wa = GetCurrentWorkArea();
+            float oldCenterX = CenterX;
+            RebuildGraphic();
+            PosX = Clamp(oldCenterX - PropWidth * 0.5f, wa.Left + 8f, wa.Right - PropWidth - 8f);
+            PosY = wa.Bottom - PropHeight + 1f;
+            Render(true);
+        }
+
+        public override void ClampToWorkArea(Rectangle wa)
+        {
+            PosX = Clamp(PosX, wa.Left + 8f, wa.Right - PropWidth - 8f);
+            PosY = wa.Bottom - PropHeight + 1f;
+            Render(true);
+        }
+
         public void Step(double dtMs, bool isSnowing)
         {
             if (isSnowing)
@@ -2615,6 +2645,15 @@ namespace FrenchiePet
         public PuddleProp(float centerX, Rectangle workArea, float scale)
         {
             _lifeMs = _maxLifeMs;
+            RebuildGraphic(scale);
+            PosX = Clamp(centerX - PropWidth * 0.5f, workArea.Left + 8f, workArea.Right - PropWidth - 8f);
+            PosY = workArea.Bottom - PropHeight + 1f;
+            Alpha = 210;
+            Render(true);
+        }
+
+        private void RebuildGraphic(float scale)
+        {
             int px = Math.Max(2, (int)Math.Round(3f * Math.Max(0.6f, scale)));
             int cols = 16;
             int rows = 3;
@@ -2633,9 +2672,22 @@ namespace FrenchiePet
                 }
                 SetPropBitmap(bmp);
             }
-            PosX = Clamp(centerX - PropWidth * 0.5f, workArea.Left + 8f, workArea.Right - PropWidth - 8f);
-            PosY = workArea.Bottom - PropHeight + 1f;
-            Alpha = 210;
+        }
+
+        public override void RebuildForScale(float scale)
+        {
+            Rectangle wa = GetCurrentWorkArea();
+            float oldCenterX = CenterX;
+            RebuildGraphic(scale);
+            PosX = Clamp(oldCenterX - PropWidth * 0.5f, wa.Left + 8f, wa.Right - PropWidth - 8f);
+            PosY = wa.Bottom - PropHeight + 1f;
+            Render(true);
+        }
+
+        public override void ClampToWorkArea(Rectangle wa)
+        {
+            PosX = Clamp(PosX, wa.Left + 8f, wa.Right - PropWidth - 8f);
+            PosY = wa.Bottom - PropHeight + 1f;
             Render(true);
         }
 
@@ -2657,8 +2709,9 @@ namespace FrenchiePet
         private double _settledMs;
         private bool _settled;
 
+        private readonly Color _color;
+
         public bool IsExpired { get { return _settled && _settledMs <= 0; } }
-        public bool IsSettled { get { return _settled; } }
 
         protected override CreateParams CreateParams
         {
@@ -2675,6 +2728,16 @@ namespace FrenchiePet
             _swayPhase = phase;
             _fallSpeed = 28f + (phase % 18f);
             _settledMs = 25000.0;
+            _color = color;
+            RebuildGraphic(scale);
+            PosX = startX;
+            PosY = startY;
+            Alpha = 235;
+            Render(true);
+        }
+
+        private void RebuildGraphic(float scale)
+        {
             int px = Math.Max(2, (int)Math.Round(2.5f * Math.Max(0.6f, scale)));
             string[] art = new string[]
             {
@@ -2687,7 +2750,7 @@ namespace FrenchiePet
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.Clear(Color.Transparent);
-                using (SolidBrush leaf = new SolidBrush(color))
+                using (SolidBrush leaf = new SolidBrush(_color))
                 using (SolidBrush stem = new SolidBrush(Color.FromArgb(255, 92, 56, 30)))
                 {
                     for (int r = 0; r < 4; r++)
@@ -2702,9 +2765,27 @@ namespace FrenchiePet
                 }
                 SetPropBitmap(bmp);
             }
-            PosX = startX;
-            PosY = startY;
-            Alpha = 235;
+        }
+
+        public override void RebuildForScale(float scale)
+        {
+            RebuildGraphic(scale);
+            if (_settled)
+            {
+                Rectangle wa = GetCurrentWorkArea();
+                PosX = Clamp(PosX, wa.Left + 2f, wa.Right - PropWidth - 2f);
+                PosY = wa.Bottom - PropHeight + 1f;
+            }
+            Render(true);
+        }
+
+        public override void ClampToWorkArea(Rectangle wa)
+        {
+            PosX = Clamp(PosX, wa.Left + 2f, wa.Right - PropWidth - 2f);
+            if (_settled)
+            {
+                PosY = wa.Bottom - PropHeight + 1f;
+            }
             Render(true);
         }
 

@@ -18,6 +18,41 @@ enum Strings {
         useEnglish ? "Refresh Location (IP)" : "Оновити місто (IP)"
     }
 
+    static var optChooseCity: String {
+        useEnglish ? "Choose City..." : "Обрати місто..."
+    }
+
+    static var cityPickerTitle: String {
+        useEnglish ? "Weather City" : "Місто для погоди"
+    }
+
+    static var citySearchPlaceholder: String {
+        useEnglish ? "Enter city name (e.g. Kyiv)" : "Введіть назву міста (напр. Київ)"
+    }
+
+    static var citySearchButton: String {
+        useEnglish ? "Search" : "Знайти"
+    }
+
+    static var citySelectButton: String {
+        useEnglish ? "Select City" : "Обрати місто"
+    }
+
+    static var cityAutoButton: String {
+        useEnglish ? "Auto-Detect (IP)" : "Авто за IP"
+    }
+
+    static var cityAutoDetect: String {
+        useEnglish ? "Auto-detect by IP" : "Автовизначення за IP"
+    }
+
+    static var cityModeManual: String { useEnglish ? "manual" : "вручну" }
+    static var cityModeAuto: String { useEnglish ? "auto" : "авто" }
+
+    static func formatCurrentCity(_ city: String, mode: String) -> String {
+        useEnglish ? "City: \(city) (\(mode))" : "Місто: \(city) (\(mode))"
+    }
+
     static var startupMoveWarningTitle: String {
         useEnglish ? "Move Mini Filip to Applications" : "Перемістіть Міні Філіпа в Applications"
     }

@@ -13,6 +13,19 @@ namespace FrenchiePet
 {
 #pragma warning disable 0649
     [DataContract]
+    internal sealed class PlatformReleaseInfo
+    {
+        [DataMember(Name = "version")]
+        public string Version;
+
+        [DataMember(Name = "sha256")]
+        public string Sha256;
+
+        [DataMember(Name = "url")]
+        public string Url;
+    }
+
+    [DataContract]
     internal sealed class ReleaseVersionManifest
     {
         [DataMember(Name = "version")]
@@ -26,6 +39,12 @@ namespace FrenchiePet
 
         [DataMember(Name = "notes")]
         public string Notes;
+
+        [DataMember(Name = "windows")]
+        public PlatformReleaseInfo Windows;
+
+        [DataMember(Name = "macos")]
+        public PlatformReleaseInfo MacOS;
     }
 #pragma warning restore 0649
 
@@ -35,6 +54,7 @@ namespace FrenchiePet
         public const string ExeUrl = "https://github.com/Danagar42/Filip/releases/download/latest/FrenchiePet.exe";
         private const string TempUpdaterFileName = "FrenchiePet_updater.exe";
         private const string PendingNotesFileName = "pending_update_notes.txt";
+        private const string StagedNotesFileName = "pending_update_notes.staged";
 
         public static volatile bool SkipStartupCheck = false;
         private static int _isChecking = 0;
@@ -83,15 +103,57 @@ namespace FrenchiePet
             return true;
         }
 
+        internal static bool IsTrustedReleaseUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return false;
+            Uri uri;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out uri)) return false;
+            if (!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) return false;
+            string host = uri.Host ?? string.Empty;
+            return string.Equals(host, "github.com", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(host, "objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool ResolveWindowsTarget(ReleaseVersionManifest manifest, out string version, out string sha256, out string downloadUrl)
+        {
+            version = null;
+            sha256 = null;
+            downloadUrl = ExeUrl;
+            if (manifest == null) return false;
+
+            if (manifest.Windows != null && IsValidSha256(manifest.Windows.Sha256))
+            {
+                version = manifest.Windows.Version;
+                sha256 = manifest.Windows.Sha256;
+                if (IsTrustedReleaseUrl(manifest.Windows.Url))
+                {
+                    downloadUrl = manifest.Windows.Url;
+                }
+                return true;
+            }
+
+            if (IsValidSha256(manifest.Sha256))
+            {
+                version = manifest.Version;
+                sha256 = manifest.Sha256;
+                return true;
+            }
+
+            return false;
+        }
+
         internal static bool IsUpdateAvailable(Version localVersion, ReleaseVersionManifest manifest, string localSha256)
         {
-            if (manifest == null || !IsValidSha256(manifest.Sha256))
+            string targetVersion;
+            string targetSha;
+            string targetUrl;
+            if (!ResolveWindowsTarget(manifest, out targetVersion, out targetSha, out targetUrl))
             {
                 return false;
             }
 
             Version remoteVersion;
-            if (localVersion != null && TryParseVersion(manifest.Version, out remoteVersion))
+            if (localVersion != null && TryParseVersion(targetVersion, out remoteVersion))
             {
                 int localBuild = localVersion.Build < 0 ? 0 : localVersion.Build;
                 int localRev = localVersion.Revision < 0 ? 0 : localVersion.Revision;
@@ -99,7 +161,7 @@ namespace FrenchiePet
                 return remoteVersion > normalizedLocal;
             }
 
-            return !string.Equals(localSha256, manifest.Sha256, StringComparison.OrdinalIgnoreCase);
+            return !string.Equals(localSha256, targetSha, StringComparison.OrdinalIgnoreCase);
         }
 
         public static void CheckAndApplyAsync(bool isManual, Action<string> onNotify, Action requestExit)
@@ -130,11 +192,14 @@ namespace FrenchiePet
                         Thread.Sleep(3000);
                     }
 
-                    ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                    WeatherService.EnsureModernTls();
 
                     string json = DownloadString(VersionUrl, 10000);
                     ReleaseVersionManifest manifest = ParseManifest(json);
-                    if (manifest == null || !IsValidSha256(manifest.Sha256))
+                    string targetVersion;
+                    string targetSha;
+                    string targetUrl;
+                    if (!ResolveWindowsTarget(manifest, out targetVersion, out targetSha, out targetUrl))
                     {
                         AppLogger.Warn("Updater", "Invalid or empty release manifest received.");
                         if (isManual && onNotify != null)
@@ -148,7 +213,7 @@ namespace FrenchiePet
                     string localHash = ComputeFileSha256(exePath);
                     if (!IsUpdateAvailable(localVersion, manifest, localHash))
                     {
-                        AppLogger.Info("Updater", "Up to date. Local=" + GetDisplayVersion(localVersion) + ", Remote=" + (manifest.Version ?? "(none)"));
+                        AppLogger.Info("Updater", "Up to date. Local=" + GetDisplayVersion(localVersion) + ", Remote=" + (targetVersion ?? "(none)"));
                         if (isManual && onNotify != null)
                         {
                             onNotify(Strings.UpdateUpToDate);
@@ -156,7 +221,7 @@ namespace FrenchiePet
                         return;
                     }
 
-                    AppLogger.Info("Updater", "Update found: " + (manifest.Version ?? manifest.Commit ?? "new"));
+                    AppLogger.Info("Updater", "Update found: " + (targetVersion ?? manifest.Commit ?? "new"));
 
                     tempUpdaterPath = Path.Combine(Path.GetTempPath(), TempUpdaterFileName);
                     if (File.Exists(tempUpdaterPath))
@@ -164,9 +229,9 @@ namespace FrenchiePet
                         File.Delete(tempUpdaterPath);
                     }
 
-                    DownloadFile(ExeUrl, tempUpdaterPath, 30000);
+                    DownloadFile(targetUrl, tempUpdaterPath, 30000);
                     string downloadedHash = ComputeFileSha256(tempUpdaterPath);
-                    if (!string.Equals(downloadedHash, manifest.Sha256, StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(downloadedHash, targetSha, StringComparison.OrdinalIgnoreCase))
                     {
                         AppLogger.Warn("Updater", "Downloaded SHA256 mismatch.");
                         try { File.Delete(tempUpdaterPath); } catch { }
@@ -188,7 +253,7 @@ namespace FrenchiePet
                         return;
                     }
 
-                    SavePendingUpdateNotes(manifest);
+                    StagePendingUpdateNotes(targetVersion, manifest.Notes);
 
                     int pid = Process.GetCurrentProcess().Id;
                     ProcessStartInfo psi = new ProcessStartInfo(
@@ -250,6 +315,52 @@ namespace FrenchiePet
             }
         }
 
+        internal static bool TryAtomicReplaceExecutable(string sourceExePath, string targetExePath)
+        {
+            if (string.IsNullOrEmpty(sourceExePath) || string.IsNullOrEmpty(targetExePath) || !File.Exists(sourceExePath))
+            {
+                return false;
+            }
+
+            string newPath = targetExePath + ".new";
+            string bakPath = targetExePath + ".bak";
+            try
+            {
+                File.Copy(sourceExePath, newPath, true);
+                if (File.Exists(targetExePath))
+                {
+                    File.Replace(newPath, targetExePath, bakPath);
+                }
+                else
+                {
+                    File.Move(newPath, targetExePath);
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("Updater", "Atomic replace failed: " + ex.Message);
+                try { if (File.Exists(newPath)) File.Delete(newPath); } catch { }
+                return false;
+            }
+        }
+
+        internal static void CleanupBackupExe(string exePath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(exePath)) return;
+                string bakPath = exePath + ".bak";
+                if (File.Exists(bakPath))
+                {
+                    File.Delete(bakPath);
+                }
+            }
+            catch
+            {
+            }
+        }
+
         internal static void ApplyUpdateAndRestart(int parentPid, string targetExePath)
         {
             if (string.IsNullOrEmpty(targetExePath)) return;
@@ -282,18 +393,15 @@ namespace FrenchiePet
                 bool copied = false;
                 for (int attempt = 0; attempt < 10; attempt++)
                 {
-                    try
+                    if (TryAtomicReplaceExecutable(sourceExePath, targetExePath))
                     {
-                        File.Copy(sourceExePath, targetExePath, true);
                         copied = true;
                         break;
                     }
-                    catch (Exception ex)
-                    {
-                        AppLogger.Warn("Updater", "Copy attempt " + (attempt + 1) + " failed: " + ex.Message);
-                        Thread.Sleep(300);
-                    }
+                    Thread.Sleep(300);
                 }
+
+                FinalizeStagedUpdateNotes(copied);
 
                 if (copied && File.Exists(targetExePath))
                 {
@@ -311,6 +419,7 @@ namespace FrenchiePet
             }
             catch (Exception ex)
             {
+                FinalizeStagedUpdateNotes(false);
                 AppLogger.Error("Updater", "ApplyUpdateAndRestart failed.", ex);
             }
         }
@@ -341,24 +450,54 @@ namespace FrenchiePet
             }
         }
 
-        private static void SavePendingUpdateNotes(ReleaseVersionManifest manifest)
+        internal static void StagePendingUpdateNotes(string version, string notes)
         {
             try
             {
-                if (manifest == null) return;
-                string ver = !string.IsNullOrEmpty(manifest.Version) ? manifest.Version.Trim() : "";
-                string notes = !string.IsNullOrEmpty(manifest.Notes) ? manifest.Notes.Trim() : "";
-                if (string.IsNullOrEmpty(ver) && string.IsNullOrEmpty(notes)) return;
+                string ver = !string.IsNullOrEmpty(version) ? version.Trim() : "";
+                string noteText = !string.IsNullOrEmpty(notes) ? notes.Trim() : "";
+                if (string.IsNullOrEmpty(ver) && string.IsNullOrEmpty(noteText)) return;
 
                 string dir = AppLogger.GetLogDirectory();
                 Directory.CreateDirectory(dir);
-                string path = Path.Combine(dir, PendingNotesFileName);
-                string text = string.IsNullOrEmpty(notes) ? ver : (string.IsNullOrEmpty(ver) ? notes : (ver + ": " + notes));
-                File.WriteAllText(path, text, new UTF8Encoding(false));
+                string stagedPath = Path.Combine(dir, StagedNotesFileName);
+                string text = string.IsNullOrEmpty(noteText) ? ver : (string.IsNullOrEmpty(ver) ? noteText : (ver + ": " + noteText));
+                File.WriteAllText(stagedPath, text, new UTF8Encoding(false));
             }
             catch (Exception ex)
             {
-                AppLogger.Warn("Updater", "Failed to save pending update notes: " + ex.Message);
+                AppLogger.Warn("Updater", "Failed to stage pending update notes: " + ex.Message);
+            }
+        }
+
+        internal static void FinalizeStagedUpdateNotes(bool updateSucceeded)
+        {
+            try
+            {
+                string dir = AppLogger.GetLogDirectory();
+                string stagedPath = Path.Combine(dir, StagedNotesFileName);
+                string finalPath = Path.Combine(dir, PendingNotesFileName);
+                if (!File.Exists(stagedPath)) return;
+
+                if (updateSucceeded)
+                {
+                    if (File.Exists(finalPath))
+                    {
+                        File.Replace(stagedPath, finalPath, null);
+                    }
+                    else
+                    {
+                        File.Move(stagedPath, finalPath);
+                    }
+                }
+                else
+                {
+                    File.Delete(stagedPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("Updater", "Failed to finalize staged update notes: " + ex.Message);
             }
         }
 
@@ -416,24 +555,6 @@ namespace FrenchiePet
                 }
             }
             return true;
-        }
-
-        internal static string ComputeBytesSha256(byte[] data)
-        {
-            if (data == null)
-            {
-                return string.Empty;
-            }
-            using (SHA256 sha = SHA256.Create())
-            {
-                byte[] hash = sha.ComputeHash(data);
-                StringBuilder sb = new StringBuilder(hash.Length * 2);
-                for (int i = 0; i < hash.Length; i++)
-                {
-                    sb.Append(hash[i].ToString("x2"));
-                }
-                return sb.ToString();
-            }
         }
 
         internal static string ComputeFileSha256(string path)

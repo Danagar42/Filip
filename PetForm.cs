@@ -19,6 +19,7 @@ namespace FrenchiePet
         private readonly PetSettings _settings;
         private readonly AnimationManifest _manifest;
         private readonly PetNeeds _needs = new PetNeeds();
+        private readonly PetLifecycleController _lifecycle = new PetLifecycleController();
         private readonly Dictionary<PetState, IPetState> _states = new Dictionary<PetState, IPetState>();
         private readonly System.Windows.Forms.Timer _tickTimer;
         private readonly Random _rng = new Random();
@@ -92,7 +93,10 @@ namespace FrenchiePet
         private bool _pauseInFullscreen = true;
         private bool _pausedForFullscreen = false;
         private bool _pauseInCalls = true;
-        private bool _sleepingFromCall = false;
+        private bool _sleepingFromCall
+        {
+            get { return _lifecycle.SleepingFromCall; }
+        }
         private double _callCheckTimerMs = 0;
         private int _callCheckInFlight = 0;
         private volatile bool _lastCallActive = false;
@@ -160,20 +164,60 @@ namespace FrenchiePet
         private Rectangle _peekMonitorWa = Rectangle.Empty;
 
         // Sleep, bed, and 5-click Quiet Mode
-        private bool _sleepingFromAfk = false;
-        private bool _forcedSleep = false;
-        private bool _pendingGoToBedAfterFall = false;
+        private bool _sleepingFromAfk
+        {
+            get { return _lifecycle.SleepingFromAfk; }
+            set
+            {
+                if (value) _lifecycle.RequestSleep(SleepReason.Afk);
+                else _lifecycle.ReleaseSleep(SleepReason.Afk);
+            }
+        }
+        private bool _forcedSleep
+        {
+            get { return _lifecycle.IsForcedQuiet; }
+            set
+            {
+                if (value) _lifecycle.RequestSleep(SleepReason.QuietManual);
+                else _lifecycle.ForceClearSleep();
+            }
+        }
+        private bool _pendingGoToBedAfterFall
+        {
+            get { return _lifecycle.PendingGoToBedAfterFall; }
+            set { _lifecycle.PendingGoToBedAfterFall = value; }
+        }
         private bool _isSleepingInBed = false;
         private bool _isEatingAtBowl = false;
         private double _afkCheckTimerMs = 0;
 
         // Time-of-day cycle
-        private DayPeriod _lastDayPeriod;
+        private DayPeriod _lastDayPeriod
+        {
+            get { return _lifecycle.LastDayPeriod; }
+            set { _lifecycle.LastDayPeriod = value; }
+        }
         private double _dayCycleCheckTimerMs = 5000.0;
         private double _eveningDrowsyTimerMs = 28000.0;
-        private bool _sleepingFromNight = false;
-        private bool _nightWakeOverride = false;
-        private double _nightWakeOverrideTimerMs = 0;
+        private bool _sleepingFromNight
+        {
+            get { return _lifecycle.SleepingFromNight; }
+            set
+            {
+                if (value) _lifecycle.RequestSleep(SleepReason.Night);
+                else _lifecycle.ReleaseSleep(SleepReason.Night);
+            }
+        }
+        private bool _nightWakeOverride
+        {
+            get { return _lifecycle.NightWakeOverride; }
+            set { _lifecycle.NightWakeOverride = value; }
+        }
+        private double _nightWakeOverrideTimerMs
+        {
+            get { return _lifecycle.NightWakeOverrideTimerMs; }
+            set { _lifecycle.NightWakeOverrideTimerMs = value; }
+        }
         private bool _isNightVisualMode = false;
         private double _nightVisualPollTimerMs = 0;
 
@@ -322,9 +366,21 @@ namespace FrenchiePet
         private double _chaseQuestionCooldownMs = 0;
         private Point _stationaryCursorPos = Point.Empty;
         private double _stationaryCursorMs = 0;
-        private bool _sleepingNearCursor = false;
+        private bool _sleepingNearCursor
+        {
+            get { return _lifecycle.SleepingNearCursor; }
+            set
+            {
+                if (value) _lifecycle.RequestSleep(SleepReason.CursorNap);
+                else _lifecycle.ReleaseSleep(SleepReason.CursorNap);
+            }
+        }
         private float _cursorNapTargetX = 0f;
-        private bool _cursorNapPending = false;
+        private bool _cursorNapPending
+        {
+            get { return _lifecycle.CursorNapPending; }
+            set { _lifecycle.CursorNapPending = value; }
+        }
 
         // Rapid click detection (5 clicks -> go to bed; 2 clicks while in Quiet Sleep -> wake up)
         private int _rapidClickCount = 0;

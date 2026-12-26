@@ -2,8 +2,8 @@ import AppKit
 import Foundation
 
 final class UpdateChecker {
-    private static let versionUrl = URL(string: "https://github.com/Danagar42/Filip/releases/download/latest/version.json")!
-    private static let fallbackDmgUrl = URL(string: "https://github.com/Danagar42/Filip/releases/download/latest/MiniFilip.dmg")!
+    static let versionUrl = URL(string: "https://github.com/Danagar42/Filip/releases/download/latest/version.json")!
+    static let fallbackDmgUrl = URL(string: "https://github.com/Danagar42/Filip/releases/download/latest/MiniFilip.dmg")!
 
     private var isChecking = false
 
@@ -15,16 +15,20 @@ final class UpdateChecker {
         request.setValue("MiniFilip-macOS", forHTTPHeaderField: "User-Agent")
 
         URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
-            defer { self?.isChecking = false }
+            let finishChecking: () -> Void = {
+                DispatchQueue.main.async {
+                    self?.isChecking = false
+                }
+            }
 
             guard error == nil,
                   let http = response as? HTTPURLResponse,
                   (200...299).contains(http.statusCode),
                   let data = data,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let remoteVersion = json["version"] as? String else {
-                if manual {
-                    DispatchQueue.main.async {
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                DispatchQueue.main.async {
+                    self?.isChecking = false
+                    if manual {
                         Self.showInfoAlert(title: Strings.updateTitle, message: Strings.updateCheckFailed)
                     }
                 }
@@ -32,21 +36,53 @@ final class UpdateChecker {
             }
 
             let localVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
-            if Self.compareVersions(remoteVersion, localVersion) > 0 {
-                let rawUrl = (json["macos_url"] as? String) ?? (json["dmg_url"] as? String)
-                let downloadUrl = rawUrl.flatMap { URL(string: $0) } ?? Self.fallbackDmgUrl
+            if let update = Self.resolveMacOSUpdate(from: json, localVersion: localVersion) {
                 DispatchQueue.main.async {
-                    Self.showUpdateAvailableAlert(remoteVersion: remoteVersion, localVersion: localVersion, downloadUrl: downloadUrl)
-                }
-            } else if manual {
-                DispatchQueue.main.async {
-                    Self.showInfoAlert(
-                        title: Strings.updateTitle,
-                        message: Strings.formatUpToDate(localVersion)
+                    self?.isChecking = false
+                    Self.showUpdateAvailableAlert(
+                        remoteVersion: update.remoteVersion,
+                        localVersion: localVersion,
+                        downloadUrl: update.downloadUrl
                     )
+                }
+            } else {
+                finishChecking()
+                if manual {
+                    DispatchQueue.main.async {
+                        Self.showInfoAlert(
+                            title: Strings.updateTitle,
+                            message: Strings.formatUpToDate(localVersion)
+                        )
+                    }
                 }
             }
         }.resume()
+    }
+
+    static func isTrustedDownloadURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), scheme == "https",
+              let host = url.host?.lowercased() else {
+            return false
+        }
+        return host == "github.com" || host == "objects.githubusercontent.com"
+    }
+
+    static func resolveMacOSUpdate(from json: [String: Any], localVersion: String) -> (remoteVersion: String, downloadUrl: URL)? {
+        let macDict = json["macos"] as? [String: Any]
+        guard let remoteVersion = (macDict?["version"] as? String) ?? (json["version"] as? String),
+              compareVersions(remoteVersion, localVersion) > 0 else {
+            return nil
+        }
+
+        let rawUrl = (macDict?["url"] as? String)
+            ?? (json["macos_url"] as? String)
+            ?? (json["dmg_url"] as? String)
+        if let rawUrl = rawUrl,
+           let parsed = URL(string: rawUrl),
+           isTrustedDownloadURL(parsed) {
+            return (remoteVersion, parsed)
+        }
+        return (remoteVersion, fallbackDmgUrl)
     }
 
     static func compareVersions(_ a: String, _ b: String) -> Int {

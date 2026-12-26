@@ -193,10 +193,12 @@ struct PetNeeds {
             let drain = (hotDayMode ? cfg.activeHotDayDrainPerSec : cfg.activeEnergyDrainPerSec) * zoomMult
             energy = clamp(energy - drain * dt)
             hunger = clamp(hunger - cfg.activeHungerPerSec * dt)
-        case .walk, .play:
+        case .walk, .play, .goingToBed, .cleaningCrumbs, .curiousCursor, .greeting, .carryingTreasure, .digging:
             let baseDrain = (state == .play) ? cfg.playEnergyDrainPerSec : cfg.walkEnergyDrainPerSec
             let drain = baseDrain * (hotDayMode ? cfg.hotDayWalkMultiplier : 1.0)
             energy = clamp(energy - drain * dt)
+            hunger = clamp(hunger - cfg.walkHungerPerSec * dt)
+        case .tugOfWar:
             hunger = clamp(hunger - cfg.walkHungerPerSec * dt)
         default:
             energy = clamp(energy + cfg.idleEnergyRegenPerSec * dt)
@@ -223,17 +225,27 @@ struct PetNeeds {
     mutating func onFed() {
         let cfg = PetBalanceConfig.current
         mealsFed += 1
-        hunger = clamp(hunger + cfg.feedBiteHungerDelta + cfg.mealFinishedHungerDelta)
+        hunger = clamp(hunger + cfg.feedBiteHungerDelta * 4.0 + cfg.mealFinishedHungerDelta)
         energy = clamp(energy + cfg.feedBiteEnergyDelta)
         social = clamp(social + 6.0)
         recomputeBond()
         save()
     }
 
+    mutating func onCrumbEaten() {
+        let cfg = PetBalanceConfig.current
+        hunger = clamp(hunger + cfg.crumbHungerDelta)
+    }
+
     mutating func onDrank() {
         let cfg = PetBalanceConfig.current
         energy = clamp(energy + cfg.drinkEnergyDelta)
-        hunger = clamp(hunger + cfg.crumbHungerDelta)
+        save()
+    }
+
+    mutating func onPlayed() {
+        social = clamp(social + 10.0)
+        recomputeBond()
         save()
     }
 

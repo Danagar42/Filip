@@ -556,18 +556,18 @@ namespace FrenchiePet
             {
                 if (_state != PetState.Walk)
                 {
-                    _state = PetState.Walk;
-                    _frameIndex = 0;
-                    _frameTimerMs = 0;
+                    float savedVelX = _velX;
+                    EnterState(PetState.Walk);
+                    _velX = savedVelX;
                 }
             }
             else
             {
                 if (_state != PetState.Play && _state != PetState.Sit)
                 {
-                    _state = (_rng.Next(2) == 0) ? PetState.Play : PetState.Sit;
-                    _frameIndex = 0;
-                    _frameTimerMs = 0;
+                    float savedVelX = _velX;
+                    EnterState((_rng.Next(2) == 0) ? PetState.Play : PetState.Sit);
+                    _velX = savedVelX;
                 }
             }
 
@@ -1227,11 +1227,6 @@ namespace FrenchiePet
             }
         }
 
-        internal static float ComputeTugPullOffset(float rawDx, float maxStretch)
-        {
-            return Clamp(rawDx, -maxStretch, maxStretch);
-        }
-
         internal static bool IsTugVictory(double tugDurationMs)
         {
             return tugDurationMs >= 400.0;
@@ -1560,11 +1555,18 @@ namespace FrenchiePet
             // VictoryHop
             if (_posY < groundY || _velY < 0f)
             {
-                _velY += 1150f * pScale * dt;
-                _posY += _velY * dt;
-                MoveHorizontallyAcrossMonitors(_velX * dt, wa);
+                float hopX = _posX;
+                float hopY = _posY;
+                float hopVx = _velX;
+                float hopVy = _velY;
+                bool landed = PetLifecycleController.StepVictoryHopPhysics(dt, pScale, groundY, ref hopX, ref hopY, ref hopVx, ref hopVy);
+                float dxHop = hopX - _posX;
+                _posY = hopY;
+                _velX = hopVx;
+                _velY = hopVy;
+                MoveHorizontallyAcrossMonitors(dxHop, wa, false);
                 float curGround = GetGroundY(GetWorkArea());
-                if (_posY >= curGround)
+                if (landed || _posY >= curGround)
                 {
                     _posY = curGround;
                     _velX = 0f;
@@ -1685,10 +1687,7 @@ namespace FrenchiePet
             float dir = _hideOnRightEdge ? 1f : -1f;
             _facingRight = _hideOnRightEdge;
             _hideWindowHandle = IntPtr.Zero;
-            _state = PetState.Falling;
-            _velX = dir * 135f * pScale;
-            _velY = -200f * pScale;
-            _frameIndex = 2;
+            EnterFallingState(dir * 135f * pScale, -200f * pScale, 2);
             SetSquash(0.84f, 1.22f);
             SpawnEmotion(ParticleKind.Exclamation);
             SpawnHearts(2);

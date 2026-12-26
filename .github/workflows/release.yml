@@ -1,0 +1,150 @@
+name: Release Windows & macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    paths-ignore:
+      - '**.md'
+      - 'Оригінальні фото/**'
+
+concurrency:
+  group: release-latest
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build and test FrenchiePet.exe
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File build.ps1
+
+      - name: Verify SDK-style csproj build
+        shell: powershell
+        run: dotnet build FrenchiePet.csproj -c Release --nologo
+
+      - name: Write Windows metadata
+        shell: powershell
+        run: |
+          $hash = (Get-FileHash -Path "FrenchiePet.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $asmInfo = Get-Content -Path "AssemblyInfo.cs" -Raw -Encoding UTF8
+          $ver = "1.5.0.0"
+          if ($asmInfo -match 'AssemblyVersion\("([^"]+)"\)') {
+            $ver = $Matches[1]
+          }
+          [System.IO.File]::WriteAllText("$PWD\win.sha256", $hash, [System.Text.UTF8Encoding]::new($false))
+          [System.IO.File]::WriteAllText("$PWD\win.version", $ver, [System.Text.UTF8Encoding]::new($false))
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            FrenchiePet.exe
+            win.sha256
+            win.version
+          if-no-files-found: error
+
+  build-macos:
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run macOS headless tests (gate)
+        run: bash macos/run_tests.sh
+
+      - name: Build MiniFilip.dmg
+        run: bash macos/build_macos.sh
+
+      - name: Write macOS metadata
+        run: |
+          shasum -a 256 macos/dist/MiniFilip.dmg | awk '{print tolower($1)}' | tr -d '\n' > mac.sha256
+          VER="$(sed -n 's/.*AssemblyVersion("\([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' AssemblyInfo.cs | head -n 1)"
+          if [ -z "$VER" ]; then VER="1.5.0"; fi
+          printf '%s' "$VER" > mac.version
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            macos/dist/MiniFilip.dmg
+            mac.sha256
+            mac.version
+          if-no-files-found: error
+
+  publish-release:
+    needs: [build-windows, build-macos]
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: dist
+
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-macos
+          path: dist
+
+      - name: Generate unified version.json
+        shell: powershell
+        run: |
+          $winVer = (Get-Content -Path "dist\win.version" -Raw -Encoding UTF8).Trim()
+          $winSha = (Get-Content -Path "dist\win.sha256" -Raw -Encoding UTF8).Trim()
+          $macVer = (Get-Content -Path "dist\mac.version" -Raw -Encoding UTF8).Trim()
+          $macSha = (Get-Content -Path "dist\mac.sha256" -Raw -Encoding UTF8).Trim()
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $OutputEncoding = [System.Text.Encoding]::UTF8
+          $notes = (git -c i18n.logOutputEncoding=utf-8 log -1 --pretty=%s)
+          $payload = @{
+            version = $winVer
+            sha256 = $winSha
+            commit = $env:GITHUB_SHA.Substring(0, 7)
+            notes = $notes
+            windows = @{
+              version = $winVer
+              sha256 = $winSha
+              url = "https://github.com/Danagar42/Filip/releases/download/latest/FrenchiePet.exe"
+            }
+            macos = @{
+              version = $macVer
+              sha256 = $macSha
+              url = "https://github.com/Danagar42/Filip/releases/download/latest/MiniFilip.dmg"
+            }
+          } | ConvertTo-Json -Depth 4 -Compress
+          [System.IO.File]::WriteAllText("$PWD\dist\version.json", $payload, [System.Text.UTF8Encoding]::new($false))
+          Write-Host "version.json -> $payload"
+
+      - name: Publish all assets to rolling latest release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Continue"
+          gh release view latest > $null 2>&1
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload latest dist\FrenchiePet.exe dist\MiniFilip.dmg dist\version.json --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Failed to upload release assets" }
+          } else {
+            gh release create latest dist\FrenchiePet.exe dist\MiniFilip.dmg dist\version.json --title "Mini Filip (Latest)" --notes "Automatic latest build for Windows & macOS."
+            if ($LASTEXITCODE -ne 0) {
+              gh release upload latest dist\FrenchiePet.exe dist\MiniFilip.dmg dist\version.json --clobber
+              if ($LASTEXITCODE -ne 0) { throw "Failed to create or upload release assets" }
+            }
+          }

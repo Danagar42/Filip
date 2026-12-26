@@ -58,9 +58,10 @@ namespace FrenchiePet
             PetBalanceConfig cfg = PetBalanceConfig.Current;
             double hours = Math.Min(cfg.OfflineMaxHours, elapsed.TotalHours);
             // Rested while app was closed, but grew hungry and missed the user
-            Energy = Clamp(Energy + (float)(cfg.OfflineEnergyPerHour * hours), 0f, 94f);
-            Hunger = Clamp(Hunger + (float)(cfg.OfflineHungerPerHour * hours), 0f, 88f);
-            Loneliness = Clamp(Loneliness + (float)(cfg.OfflineLonelinessPerHour * hours), 0f, 95f);
+            // Never lower already-higher values on short restarts.
+            Energy = Math.Max(Energy, Clamp(Energy + (float)(cfg.OfflineEnergyPerHour * hours), 0f, 94f));
+            Hunger = Math.Max(Hunger, Clamp(Hunger + (float)(cfg.OfflineHungerPerHour * hours), 0f, 88f));
+            Loneliness = Math.Max(Loneliness, Clamp(Loneliness + (float)(cfg.OfflineLonelinessPerHour * hours), 0f, 95f));
         }
 
         public void Update(PetState state, bool forcedSleep, bool sleepingFromAfk, float dt, double dtMs)
@@ -176,7 +177,7 @@ namespace FrenchiePet
                 case PetDesire.Attention:
                     return Loneliness >= 80f;
                 case PetDesire.Play:
-                    return Loneliness >= 70f && Energy >= 65f;
+                    return Loneliness >= 58f && Energy >= 65f;
                 default:
                     return false;
             }

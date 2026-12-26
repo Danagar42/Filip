@@ -22,6 +22,7 @@ Write-Host "Building FrenchiePet.exe..."
     /utf8output `
     /out:"$root\FrenchiePet.exe" `
     /win32icon:"$root\frenchie.ico" `
+    /win32manifest:"$root\app.manifest" `
     /resource:"$root\frenchie_sheet.png,frenchie_sheet.png" `
     /resource:"$root\animations.json,animations.json" `
     /resource:"$root\balance.json,balance.json" `

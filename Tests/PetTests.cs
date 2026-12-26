@@ -55,7 +55,18 @@ namespace FrenchiePet.Tests
             TestSleepNearCursorTargetPosition();
             TestSeasonalHelpers();
             TestNightModeAlphaComputation();
-            TestTaskbarEdgeDetectionAndNonZeroWorkArea();
+            TestNonZeroWorkAreaCursorNap();
+            TestLifecycleNightToMorningRespectsPomodoroAndQuietMode();
+            TestLifecycleCursorNapNoDoubleSpeedOrAbort();
+            TestVictoryHopRemainsAirborneOnFirstTicks();
+            TestPlayDesireUrgencyAndOfflineTimeNoDowngrade();
+            TestFastTypingIgnoresSlowMouseAt30MsTick();
+            TestPomodoroBadgeFontUsesPixelUnitsAtHighDpi();
+            TestQuoteExplorerArgumentHandlesSpaces();
+            TestCorruptSettingsJsonIsBackedUpAndRecoversFromBak();
+            TestAutoUpdaterParsesUnifiedAndLegacyManifest();
+            TestAtomicReplaceExecutableSucceedsAndPreservesOldOnLock();
+            TestStagedUpdateNotesOnlyPromotedOnSuccess();
 
             Console.WriteLine("Tests passed: {0}, failed: {1}", _passed, _failed);
             return _failed == 0 ? 0 : 1;
@@ -131,8 +142,6 @@ namespace FrenchiePet.Tests
             string tmp = Path.Combine(Path.GetTempPath(), "frenchie_anim_test_" + Guid.NewGuid().ToString("N") + ".json");
             try
             {
-                AnimationManifest.SaveDefaultIfMissing(tmp);
-                Assert(File.Exists(tmp), "AnimationManifest.SaveDefaultIfMissing writes file");
                 AnimationManifest loaded = AnimationManifest.LoadDefaultOrFromDisk(tmp);
                 AnimationClipDef idle = loaded.GetClip("Idle");
                 Assert(loaded.Rows == 18, "AnimationManifest has 18 rows");
@@ -350,10 +359,6 @@ namespace FrenchiePet.Tests
             string ipWhoJson = "{\"success\":true,\"city\":\"Lviv\",\"latitude\":49.8397,\"longitude\":24.0297}";
             Assert(WeatherService.TryParseGeoJson(ipWhoJson, out lat, out lon, out city), "TryParseGeoJson parses ipwho.is");
             Assert(Math.Abs(lat - 49.8397) < 0.001 && Math.Abs(lon - 24.0297) < 0.001 && city == "Lviv", "ipwho.is fields preserved");
-
-            string ipApiJson = "{\"status\":\"success\",\"city\":\"Odesa\",\"lat\":46.4825,\"lon\":30.7233}";
-            Assert(WeatherService.TryParseGeoJson(ipApiJson, out lat, out lon, out city), "TryParseGeoJson parses ip-api.com");
-            Assert(Math.Abs(lat - 46.4825) < 0.001 && Math.Abs(lon - 30.7233) < 0.001 && city == "Odesa", "ip-api.com fields preserved");
         }
 
         private static void TestDesktopEventMonitorLogic()
@@ -609,10 +614,6 @@ namespace FrenchiePet.Tests
 
         private static void TestTugOfWarAndWindowHideSeek()
         {
-            Assert(Math.Abs(PetForm.ComputeTugPullOffset(20f, 45f) - 20f) < 0.01f, "ComputeTugPullOffset keeps within bounds");
-            Assert(Math.Abs(PetForm.ComputeTugPullOffset(120f, 45f) - 45f) < 0.01f, "ComputeTugPullOffset clamps positive");
-            Assert(Math.Abs(PetForm.ComputeTugPullOffset(-120f, 45f) - (-45f)) < 0.01f, "ComputeTugPullOffset clamps negative");
-
             Assert(!PetForm.IsTugVictory(399.0), "IsTugVictory false below 400ms");
             Assert(PetForm.IsTugVictory(400.0), "IsTugVictory true at 400ms");
             Assert(PetForm.IsTugVictory(1500.0), "IsTugVictory true above 400ms");
@@ -690,8 +691,17 @@ namespace FrenchiePet.Tests
             Assert(!AutoUpdater.IsValidSha256("abc"), "IsValidSha256 rejects short string");
             Assert(!AutoUpdater.IsValidSha256("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"), "IsValidSha256 rejects non-hex");
 
-            string emptySha = AutoUpdater.ComputeBytesSha256(new byte[0]);
-            Assert(string.Equals(emptySha, validHash, StringComparison.OrdinalIgnoreCase), "ComputeBytesSha256 matches empty SHA-256");
+            string emptyFile = Path.Combine(Path.GetTempPath(), "frenchie_empty_sha_" + Guid.NewGuid().ToString("N") + ".bin");
+            try
+            {
+                File.WriteAllBytes(emptyFile, new byte[0]);
+                string emptySha = AutoUpdater.ComputeFileSha256(emptyFile);
+                Assert(string.Equals(emptySha, validHash, StringComparison.OrdinalIgnoreCase), "ComputeFileSha256 matches empty SHA-256");
+            }
+            finally
+            {
+                if (File.Exists(emptyFile)) File.Delete(emptyFile);
+            }
 
             string json = "{\"sha256\":\"" + validHash + "\",\"commit\":\"9d0fea8\"}";
             ReleaseVersionManifest manifest = AutoUpdater.ParseManifest(json);
@@ -877,7 +887,7 @@ namespace FrenchiePet.Tests
         {
             DesktopEventMonitor mon = new DesktopEventMonitor();
             bool triggered = false;
-            for (int i = 0; i < DesktopEventMonitor.FastTypingKeyThreshold; i++)
+            for (int i = 0; i < DesktopEventMonitor.FastTypingKeyThreshold + 1; i++)
             {
                 if (mon.RecordInputSample(200.0, 50, 500, 500))
                 {
@@ -1148,18 +1158,232 @@ namespace FrenchiePet.Tests
             Assert(PetForm.ComputePetRenderAlpha(false, false, false, false) == 255, "Day mode uses full alpha 255");
         }
 
-        private static void TestTaskbarEdgeDetectionAndNonZeroWorkArea()
+        private static void TestNonZeroWorkAreaCursorNap()
         {
-            System.Drawing.Rectangle full = new System.Drawing.Rectangle(0, 0, 1920, 1080);
-            Assert(TaskbarHelper.GetTaskbarEdge(full, new System.Drawing.Rectangle(0, 0, 1920, 1032)) == TaskbarEdge.Bottom, "Bottom taskbar detected");
-            Assert(TaskbarHelper.GetTaskbarEdge(full, new System.Drawing.Rectangle(0, 48, 1920, 1032)) == TaskbarEdge.Top, "Top taskbar detected");
-            Assert(TaskbarHelper.GetTaskbarEdge(full, new System.Drawing.Rectangle(64, 0, 1856, 1080)) == TaskbarEdge.Left, "Left taskbar detected");
-            Assert(TaskbarHelper.GetTaskbarEdge(full, new System.Drawing.Rectangle(0, 0, 1856, 1080)) == TaskbarEdge.Right, "Right taskbar detected");
-            Assert(TaskbarHelper.GetTaskbarEdge(full, full) == TaskbarEdge.AutoHidden, "Auto-hidden taskbar detected");
-
             System.Drawing.Rectangle leftTaskbarWa = new System.Drawing.Rectangle(64, 40, 1856, 1040);
             float napX = PetForm.ComputeCursorNapTargetX(70, leftTaskbarWa, 120, 1.0f);
             Assert(napX >= leftTaskbarWa.Left && napX + 120f <= leftTaskbarWa.Right, "Non-zero left/top workArea clamps cursor nap safely");
+        }
+
+        private static void TestLifecycleNightToMorningRespectsPomodoroAndQuietMode()
+        {
+            PetLifecycleController lc = new PetLifecycleController();
+            lc.LastDayPeriod = DayPeriod.Night;
+            DayCycleAction nightSleep = lc.EvaluateDayCycle(5, true, true, false);
+            Assert(nightSleep == DayCycleAction.EnterNightSleep && lc.ActiveSleepReason == SleepReason.Night, "Night hour enters Night sleep when idle and autonomous");
+
+            Assert(lc.RequestSleep(SleepReason.Pomodoro), "Pomodoro upgrades Night sleep");
+            Assert(lc.ActiveSleepReason == SleepReason.Pomodoro && lc.IsForcedQuiet, "Pomodoro is forced quiet");
+
+            // Simulate 05:55 -> 06:05 transition
+            DayCycleAction morningAction = lc.EvaluateDayCycle(6, true, true, false);
+            Assert(morningAction == DayCycleAction.None, "Night->Morning must NOT wake active Pomodoro");
+            Assert(lc.ActiveSleepReason == SleepReason.Pomodoro, "Pomodoro sleep remains active after 06:00");
+
+            // Call ending must not wake Pomodoro either
+            Assert(!lc.ReleaseSleep(SleepReason.Call), "Call release must NOT clear Pomodoro");
+            Assert(lc.ReleaseSleep(SleepReason.Pomodoro), "Pomodoro release clears Pomodoro");
+            Assert(lc.ActiveSleepReason == SleepReason.None, "Sleep cleared after Pomodoro finishes");
+
+            // Pure Night sleep DOES wake at 06:00
+            lc.LastDayPeriod = DayPeriod.Night;
+            Assert(lc.RequestSleep(SleepReason.Night), "Night sleep set");
+            Assert(lc.EvaluateDayCycle(6, true, true, false) == DayCycleAction.WakeMorning, "Night->Morning wakes pure Night sleep");
+            Assert(lc.ActiveSleepReason == SleepReason.None, "Pure Night sleep cleared at 06:00");
+        }
+
+        private static void TestLifecycleCursorNapNoDoubleSpeedOrAbort()
+        {
+            PetLifecycleController lc = new PetLifecycleController();
+            float x = 0f;
+            float targetX = 900f;
+            float dt = 0.03f;
+            bool arrived = false;
+            float totalMoved = 0f;
+            int ticks = 0;
+
+            for (int i = 0; i < 600; i++)
+            {
+                float dx;
+                arrived = lc.StepCursorNap(dt, x, targetX, 1.0f, out dx);
+                x += dx;
+                totalMoved += Math.Abs(dx);
+                ticks++;
+                if (arrived) break;
+            }
+
+            float elapsedSec = ticks * dt;
+            Assert(arrived, "CursorNap reaches 900px target");
+            Assert(elapsedSec >= 13.0f && elapsedSec <= 15.0f, "CursorNap walks at ~64 px/s without double speed");
+            Assert(totalMoved <= 900f && Math.Abs(x - targetX) <= 12f, "CursorNap stops cleanly within reach");
+        }
+
+        private static void TestVictoryHopRemainsAirborneOnFirstTicks()
+        {
+            float groundY = 900f;
+            float posX = 500f;
+            float posY = groundY;
+            float velX = 115f;
+            float velY = -265f;
+
+            bool landed1 = PetLifecycleController.StepVictoryHopPhysics(0.03f, 1.0f, groundY, ref posX, ref posY, ref velX, ref velY);
+            Assert(!landed1 && posY < groundY && velY < 0f, "VictoryHop stays airborne on first tick");
+
+            bool landedEver = false;
+            for (int i = 0; i < 40; i++)
+            {
+                if (PetLifecycleController.StepVictoryHopPhysics(0.03f, 1.0f, groundY, ref posX, ref posY, ref velX, ref velY))
+                {
+                    landedEver = true;
+                    break;
+                }
+            }
+            Assert(landedEver && Math.Abs(posY - groundY) < 0.01f && velY == 0f, "VictoryHop lands cleanly after arc");
+        }
+
+        private static void TestPlayDesireUrgencyAndOfflineTimeNoDowngrade()
+        {
+            PetNeeds playful = new PetNeeds { Energy = 75f, Hunger = 20f, Loneliness = 60f };
+            Assert(playful.GetPrimaryDesire() == PetDesire.Play, "Loneliness 60 with high Energy desires Play");
+            Assert(playful.IsDesireUrgent(PetDesire.Play), "Play desire at 60 loneliness and 75 energy is now reachable as urgent");
+
+            PetNeeds rested = new PetNeeds { Energy = 100f, Hunger = 92f, Loneliness = 98f };
+            rested.ApplyOfflineTime(TimeSpan.FromSeconds(20));
+            Assert(rested.Energy == 100f, "Short restart does not lower Energy from 100 to 94");
+            Assert(rested.Hunger == 92f && rested.Loneliness == 98f, "Short restart does not lower already higher Hunger or Loneliness");
+        }
+
+        private static void TestFastTypingIgnoresSlowMouseAt30MsTick()
+        {
+            DesktopEventMonitor mouseMon = new DesktopEventMonitor();
+            bool triggered = false;
+            float x = 500f;
+            // 125 px/s at 30ms ticks = 3.75 px/tick (< 6 px per tick, but ~22.5 px per 180ms pulse window)
+            for (int i = 0; i < 140; i++)
+            {
+                x += 3.75f;
+                if (mouseMon.RecordInputSample(30.0, 50, (int)Math.Round(x), 500))
+                {
+                    triggered = true;
+                }
+            }
+            Assert(!triggered, "Smooth 125 px/s mouse move at 30ms ticks does not trigger fast typing");
+        }
+
+        private static void TestPomodoroBadgeFontUsesPixelUnitsAtHighDpi()
+        {
+            float px10 = PomodoroBadgeProp.ComputePomodoroBadgeFontPx(1.0f);
+            float px15 = PomodoroBadgeProp.ComputePomodoroBadgeFontPx(1.5f);
+            float px20 = PomodoroBadgeProp.ComputePomodoroBadgeFontPx(2.0f);
+            Assert(Math.Abs(px15 - px10 * 1.5f) < 0.05f, "PomodoroBadgeProp font scales linearly at 1.5x without double DPI");
+            Assert(Math.Abs(px20 - px10 * 2.0f) < 0.05f, "PomodoroBadgeProp font scales linearly at 2.0x without double DPI");
+        }
+
+        private static void TestQuoteExplorerArgumentHandlesSpaces()
+        {
+            string quoted = SettingsForm.QuoteExplorerArgument(@"C:\Users\Ivan Petrenko\AppData\Local\FrenchiePet");
+            Assert(quoted == "\"C:\\Users\\Ivan Petrenko\\AppData\\Local\\FrenchiePet\"", "QuoteExplorerArgument wraps paths with spaces in quotes");
+        }
+
+        private static void TestCorruptSettingsJsonIsBackedUpAndRecoversFromBak()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "FrenchieSettingsBakTest_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, "settings.json");
+            try
+            {
+                PetSettings good = new PetSettings { PetsCount = 42, WeatherCity = "Kyiv" };
+                good.SaveToFile(path);
+                // Second save creates settings.json.bak via File.Replace
+                good.PetsCount = 43;
+                good.SaveToFile(path);
+                Assert(File.Exists(path + ".bak"), "Second SaveToFile creates .bak backup");
+
+                File.WriteAllText(path, "{broken json!!!");
+                PetSettings recovered = PetSettings.LoadFromFile(path, false);
+                Assert(File.Exists(path + ".corrupt"), "Corrupt settings.json is preserved as .corrupt");
+                Assert(File.ReadAllText(path + ".corrupt") == "{broken json!!!", "Corrupt file preserves original bad content");
+                Assert(recovered.PetsCount == 42 && recovered.WeatherCity == "Kyiv", "Recovers valid data from .bak when primary corrupt");
+            }
+            finally
+            {
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        private static void TestAutoUpdaterParsesUnifiedAndLegacyManifest()
+        {
+            string winHash = "1111111111111111111111111111111111111111111111111111111111111111";
+            string topHash = "2222222222222222222222222222222222222222222222222222222222222222";
+            string macHash = "3333333333333333333333333333333333333333333333333333333333333333";
+
+            string unifiedJson = "{\"version\":\"1.4.0.0\",\"sha256\":\"" + topHash + "\",\"windows\":{\"version\":\"1.5.0.0\",\"sha256\":\"" + winHash + "\",\"url\":\"https://github.com/Danagar42/Filip/releases/download/latest/FrenchiePet.exe\"},\"macos\":{\"version\":\"1.5.0\",\"sha256\":\"" + macHash + "\",\"url\":\"https://github.com/Danagar42/Filip/releases/download/latest/MiniFilip.dmg\"}}";
+            ReleaseVersionManifest unified = AutoUpdater.ParseManifest(unifiedJson);
+            string ver, sha, url;
+            Assert(AutoUpdater.ResolveWindowsTarget(unified, out ver, out sha, out url), "Resolves unified windows target");
+            Assert(ver == "1.5.0.0" && sha == winHash && url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase), "Prefers windows section over top-level fields");
+            Assert(unified.MacOS != null && unified.MacOS.Version == "1.5.0" && unified.MacOS.Sha256 == macHash, "Parses macos section cleanly");
+
+            string badUrlJson = "{\"windows\":{\"version\":\"1.5.0.0\",\"sha256\":\"" + winHash + "\",\"url\":\"http://evil.example/FrenchiePet.exe\"}}";
+            ReleaseVersionManifest badUrl = AutoUpdater.ParseManifest(badUrlJson);
+            Assert(AutoUpdater.ResolveWindowsTarget(badUrl, out ver, out sha, out url) && url == AutoUpdater.ExeUrl, "Rejects untrusted URL and falls back to ExeUrl");
+            Assert(!AutoUpdater.IsTrustedReleaseUrl("file:///C:/Windows/System32/cmd.exe"), "Rejects file:// URL");
+        }
+
+        private static void TestAtomicReplaceExecutableSucceedsAndPreservesOldOnLock()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "FrenchieAtomicTest_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            string src = Path.Combine(dir, "new_app.exe");
+            string dst = Path.Combine(dir, "app.exe");
+            try
+            {
+                File.WriteAllText(dst, "OLD_BINARY_DATA");
+                File.WriteAllText(src, "NEW_BINARY_DATA");
+
+                // Simulate locked target file -> replace must fail without corrupting old or leaving .new
+                using (FileStream lockStream = new FileStream(dst, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    Assert(!AutoUpdater.TryAtomicReplaceExecutable(src, dst), "Atomic replace fails cleanly when target is locked");
+                }
+                Assert(File.ReadAllText(dst) == "OLD_BINARY_DATA", "Old binary preserved intact on failure");
+                Assert(!File.Exists(dst + ".new"), "Temp .new cleaned up on failure");
+
+                Assert(AutoUpdater.TryAtomicReplaceExecutable(src, dst), "Atomic replace succeeds when unlocked");
+                Assert(File.ReadAllText(dst) == "NEW_BINARY_DATA", "Target updated to new binary");
+                Assert(File.Exists(dst + ".bak") && File.ReadAllText(dst + ".bak") == "OLD_BINARY_DATA", "Backup .bak holds old binary");
+
+                AutoUpdater.CleanupBackupExe(dst);
+                Assert(!File.Exists(dst + ".bak"), "CleanupBackupExe removes .bak");
+            }
+            finally
+            {
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+            }
+        }
+
+        private static void TestStagedUpdateNotesOnlyPromotedOnSuccess()
+        {
+            string prevDir = AppLogger.LogDirectoryOverride;
+            string tempDir = Path.Combine(Path.GetTempPath(), "FrenchieNotesTest_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                AppLogger.LogDirectoryOverride = tempDir;
+
+                AutoUpdater.StagePendingUpdateNotes("1.5.0.0", "Failed test");
+                AutoUpdater.FinalizeStagedUpdateNotes(false);
+                Assert(AutoUpdater.ConsumePendingUpdateNotes() == null, "Failed update does NOT show pending update notes");
+
+                AutoUpdater.StagePendingUpdateNotes("1.5.0.0", "Atomic updater");
+                AutoUpdater.FinalizeStagedUpdateNotes(true);
+                string consumed = AutoUpdater.ConsumePendingUpdateNotes();
+                Assert(consumed == "1.5.0.0: Atomic updater", "Successful update promotes and consumes pending update notes");
+            }
+            finally
+            {
+                AppLogger.LogDirectoryOverride = prevDir;
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
         }
     }
 }

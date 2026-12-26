@@ -854,7 +854,7 @@ namespace FrenchiePet
             long nowMs = Environment.TickCount & int.MaxValue;
             lock (CacheLock)
             {
-                if (_cachedSurfaces != null && (nowMs - _lastSurfaceEnumTickMs) >= 0 && (nowMs - _lastSurfaceEnumTickMs) < 120)
+                if (_cachedSurfaces != null && (nowMs - _lastSurfaceEnumTickMs) >= 0 && (nowMs - _lastSurfaceEnumTickMs) < 350)
                 {
                     return _cachedSurfaces;
                 }
@@ -930,27 +930,6 @@ namespace FrenchiePet
             }, IntPtr.Zero);
 
             return occluded;
-        }
-    }
-
-    internal enum TaskbarEdge
-    {
-        Bottom,
-        Top,
-        Left,
-        Right,
-        AutoHidden
-    }
-
-    internal static class TaskbarHelper
-    {
-        public static TaskbarEdge GetTaskbarEdge(Rectangle screenBounds, Rectangle workArea)
-        {
-            if (workArea.Top > screenBounds.Top) return TaskbarEdge.Top;
-            if (workArea.Left > screenBounds.Left) return TaskbarEdge.Left;
-            if (workArea.Right < screenBounds.Right) return TaskbarEdge.Right;
-            if (workArea.Bottom < screenBounds.Bottom) return TaskbarEdge.Bottom;
-            return TaskbarEdge.AutoHidden;
         }
     }
 

@@ -72,12 +72,17 @@ namespace FrenchiePet
                 Rectangle wa = GetWorkArea();
                 if (_posY < GetGroundY(wa) - 4f)
                 {
-                    _state = PetState.Falling;
-                    _velX = 0f;
-                    _velY = 0f;
-                    _frameIndex = 2;
+                    EnterFallingState(0f, 0f, 2);
                 }
             }
+        }
+
+        private void EnterFallingState(float velX, float velY, int frameIndex)
+        {
+            EnterState(PetState.Falling);
+            _velX = velX;
+            _velY = velY;
+            _frameIndex = frameIndex;
         }
 
         internal void UpdateFalling(float dt, Rectangle wa, float groundY)
@@ -446,6 +451,11 @@ namespace FrenchiePet
 
         private void MoveHorizontallyAcrossMonitors(float deltaX, Rectangle wa)
         {
+            MoveHorizontallyAcrossMonitors(deltaX, wa, true);
+        }
+
+        private void MoveHorizontallyAcrossMonitors(float deltaX, Rectangle wa, bool updateGroundY)
+        {
             _posX += deltaX;
             if (!HasAdjacentScreen(wa, true) && _posX < wa.Left)
             {
@@ -458,7 +468,10 @@ namespace FrenchiePet
                 if (_velX > 0) _velX = 0;
             }
             CheckMonitorDpiChange();
-            _posY = GetGroundY(GetWorkArea());
+            if (updateGroundY)
+            {
+                _posY = GetGroundY(GetWorkArea());
+            }
         }
 
         internal static bool TryWrapHorizontal(float posX, int spriteWidth, float minScreenLeft, float maxScreenRight, bool movingRight, out float wrappedPosX)

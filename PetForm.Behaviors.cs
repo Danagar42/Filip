@@ -46,18 +46,36 @@ namespace FrenchiePet
 
         private void SetForcedSleep(bool value)
         {
-            _forcedSleep = value;
+            if (value)
+            {
+                _lifecycle.RequestSleep(SleepReason.QuietManual);
+            }
+            else
+            {
+                _lifecycle.ForceClearSleep();
+            }
             if (_quietSleepMenuItem != null)
             {
-                _quietSleepMenuItem.Checked = value;
-                _quietSleepMenuItem.Text = value ? Strings.MenuWakeUp : Strings.MenuQuietSleep;
+                bool forced = _lifecycle.IsForcedQuiet;
+                _quietSleepMenuItem.Checked = forced;
+                _quietSleepMenuItem.Text = forced ? Strings.MenuWakeUp : Strings.MenuQuietSleep;
             }
         }
 
         private void SendToBedQuietly()
         {
-            SetForcedSleep(true);
-            _sleepingFromAfk = false;
+            SendToBedQuietly(SleepReason.QuietManual);
+        }
+
+        private void SendToBedQuietly(SleepReason reason)
+        {
+            _lifecycle.RequestSleep(reason);
+            if (_quietSleepMenuItem != null)
+            {
+                bool forced = _lifecycle.IsForcedQuiet;
+                _quietSleepMenuItem.Checked = forced;
+                _quietSleepMenuItem.Text = forced ? Strings.MenuWakeUp : Strings.MenuQuietSleep;
+            }
             _chaseCursor = false;
             if (_chaseMenuItem != null) _chaseMenuItem.Checked = false;
             if (_laserActive || _laserMenuRequested) DeactivateLaserMode();
@@ -503,15 +521,16 @@ namespace FrenchiePet
                     }
 
                     bool inCall = _lastCallActive;
-                    if (inCall && !_forcedSleep && !_sleepingFromCall)
+                    if (inCall && !_sleepingFromCall)
                     {
-                        _sleepingFromCall = true;
-                        SendToBedQuietly();
+                        if (_lifecycle.RequestSleep(SleepReason.Call))
+                        {
+                            SendToBedQuietly(SleepReason.Call);
+                        }
                     }
                     else if (!inCall && _sleepingFromCall)
                     {
-                        _sleepingFromCall = false;
-                        if (_forcedSleep && !_pomodoro.IsActive)
+                        if (_lifecycle.ReleaseSleep(SleepReason.Call) && !_pomodoro.IsActive)
                         {
                             WakeUpFromQuietSleep();
                         }
@@ -520,8 +539,7 @@ namespace FrenchiePet
             }
             else if (!_pauseInCalls && _sleepingFromCall)
             {
-                _sleepingFromCall = false;
-                if (_forcedSleep && !_pomodoro.IsActive)
+                if (_lifecycle.ReleaseSleep(SleepReason.Call) && !_pomodoro.IsActive)
                 {
                     WakeUpFromQuietSleep();
                 }
@@ -639,7 +657,11 @@ namespace FrenchiePet
                 }
             }
 
-            if (_state == PetState.GoingToBed)
+            if (_cursorNapPending)
+            {
+                // Dedicated cursor-nap walk owns horizontal movement; do not double-step in UpdateAutonomousState.
+            }
+            else if (_state == PetState.GoingToBed)
             {
                 _states[PetState.GoingToBed].Update(this, dt, dtMs, wa, groundY, activeLeft, activeRight, activeGroundY);
             }
@@ -736,12 +758,7 @@ namespace FrenchiePet
 
         private void MarkUserNightInteraction()
         {
-            _sleepingFromNight = false;
-            if (PetNeeds.GetDayPeriod(DateTime.Now.Hour) == DayPeriod.Night)
-            {
-                _nightWakeOverride = true;
-                _nightWakeOverrideTimerMs = 900000.0;
-            }
+            _lifecycle.MarkUserNightInteraction(DateTime.Now.Hour);
         }
 
         private void UpdateDayCycle(double dtMs)
@@ -759,41 +776,36 @@ namespace FrenchiePet
             if (_dayCycleCheckTimerMs <= 0)
             {
                 _dayCycleCheckTimerMs = 5000.0;
-                DayPeriod current = PetNeeds.GetDayPeriod(DateTime.Now.Hour);
+                bool isCalm = (_state == PetState.Idle || _state == PetState.Walk || _state == PetState.Sit || _state == PetState.Play);
+                bool isBusyInput = _chaseCursor || _laserActive;
+                DayCycleAction action = _lifecycle.EvaluateDayCycle(DateTime.Now.Hour, _autonomousLife, isCalm, isBusyInput);
 
-                if (_lastDayPeriod == DayPeriod.Night && current != DayPeriod.Night)
+                if (action == DayCycleAction.WakeMorning)
                 {
-                    _nightWakeOverride = false;
-                    if (_sleepingFromNight)
+                    ReleaseBedOccupancy();
+                    if (_state == PetState.Sleep || _state == PetState.GoingToBed)
                     {
-                        _sleepingFromNight = false;
-                        ReleaseBedOccupancy();
-                        if (_state == PetState.Sleep || _state == PetState.GoingToBed)
-                        {
-                            EnterState(PetState.Stretch);
-                            SpawnHearts(1);
-                        }
+                        EnterState(PetState.Stretch);
+                        SpawnHearts(1);
                     }
                 }
-                else if (current == DayPeriod.Night && _autonomousLife && !_forcedSleep && !_sleepingFromAfk && !_sleepingFromNight && !_nightWakeOverride && !_chaseCursor && !_laserActive)
+                else if (action == DayCycleAction.EnterNightSleep)
                 {
-                    bool isCalm = (_state == PetState.Idle || _state == PetState.Walk || _state == PetState.Sit || _state == PetState.Play);
-                    if (isCalm)
+                    if (_perchedWindow != IntPtr.Zero)
                     {
-                        _sleepingFromNight = true;
-                        if (_perchedWindow != IntPtr.Zero)
+                        _pendingGoToBedAfterFall = true;
+                        DetachFromWindow(true);
+                        if (_state != PetState.Falling)
                         {
-                            _pendingGoToBedAfterFall = true;
-                            DetachFromWindow(true);
-                        }
-                        else
-                        {
+                            _pendingGoToBedAfterFall = false;
                             StartGoingToBedOrSleepNow();
                         }
                     }
+                    else
+                    {
+                        StartGoingToBedOrSleepNow();
+                    }
                 }
-
-                _lastDayPeriod = current;
             }
 
             if (_lastDayPeriod == DayPeriod.Evening && !_forcedSleep && !_sleepingFromAfk && (_state == PetState.Idle || _state == PetState.Sit))
@@ -2122,6 +2134,7 @@ namespace FrenchiePet
                     PuddleProp puddle = new PuddleProp(px, wa, PhysicsScale);
                     puddle.Show();
                     _puddles.Add(puddle);
+                    EnsurePetOnTopOfProps();
                 }
             }
             _wasRaining = currentlyRaining;
@@ -2178,6 +2191,7 @@ namespace FrenchiePet
                         SnowdriftProp drift = new SnowdriftProp(sx, wa, PhysicsScale);
                         drift.Show();
                         _snowdrifts.Add(drift);
+                        EnsurePetOnTopOfProps();
                     }
                 }
             }
@@ -2224,6 +2238,7 @@ namespace FrenchiePet
                     FallingLeafProp leaf = new FallingLeafProp(lx, wa.Top + 10f, PhysicsScale, leafColors[_rng.Next(leafColors.Length)], (float)(_rng.NextDouble() * 10.0));
                     leaf.Show();
                     _autumnLeaves.Add(leaf);
+                    EnsurePetOnTopOfProps();
                 }
             }
             float wind = 0f;
@@ -2797,8 +2812,8 @@ namespace FrenchiePet
                 }
                 float petCenterX = _posX + _atlas.ScaledWidth * 0.5f;
                 float targetCenterX = _cursorNapTargetX + _atlas.ScaledWidth * 0.5f;
-                float diffX = targetCenterX - petCenterX;
-                if (Math.Abs(diffX) <= 12f * pScale)
+                float deltaX;
+                if (_lifecycle.StepCursorNap(dt, petCenterX, targetCenterX, pScale, out deltaX))
                 {
                     _cursorNapPending = false;
                     _sleepingNearCursor = true;
@@ -2807,9 +2822,8 @@ namespace FrenchiePet
                 }
                 else
                 {
-                    _facingRight = diffX > 0;
-                    float speed = 64f * pScale;
-                    MoveHorizontallyAcrossMonitors((_facingRight ? speed : -speed) * dt, wa);
+                    _facingRight = deltaX >= 0f;
+                    MoveHorizontallyAcrossMonitors(deltaX, wa);
                 }
                 return;
             }

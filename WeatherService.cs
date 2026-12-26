@@ -117,22 +117,6 @@ namespace FrenchiePet
     }
 
     [DataContract]
-    internal sealed class IpApiResponse
-    {
-        [DataMember(Name = "status")]
-        public string Status;
-
-        [DataMember(Name = "city")]
-        public string City;
-
-        [DataMember(Name = "lat")]
-        public double Lat;
-
-        [DataMember(Name = "lon")]
-        public double Lon;
-    }
-
-    [DataContract]
     internal sealed class IpApiCoResponse
     {
         [DataMember(Name = "city")]
@@ -310,26 +294,6 @@ namespace FrenchiePet
                 byte[] bytes = Encoding.UTF8.GetBytes(json);
                 using (MemoryStream ms = new MemoryStream(bytes))
                 {
-                    DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(IpApiResponse));
-                    IpApiResponse ipApi = ser.ReadObject(ms) as IpApiResponse;
-                    if (ipApi != null && string.Equals(ipApi.Status, "success", StringComparison.OrdinalIgnoreCase) && IsValidCoords(ipApi.Lat, ipApi.Lon))
-                    {
-                        lat = ipApi.Lat;
-                        lon = ipApi.Lon;
-                        city = ipApi.City ?? "";
-                        return true;
-                    }
-                }
-            }
-            catch
-            {
-            }
-
-            try
-            {
-                byte[] bytes = Encoding.UTF8.GetBytes(json);
-                using (MemoryStream ms = new MemoryStream(bytes))
-                {
                     DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(IpApiCoResponse));
                     IpApiCoResponse ipApiCo = ser.ReadObject(ms) as IpApiCoResponse;
                     if (ipApiCo != null && IsValidCoords(ipApiCo.Latitude, ipApiCo.Longitude))
@@ -405,6 +369,21 @@ namespace FrenchiePet
             SearchCityAsync(query, Strings.UseEnglish, onComplete);
         }
 
+        internal static void EnsureModernTls()
+        {
+            try
+            {
+                // Preserve OS-managed SystemDefault (0) in .NET 4.8 so TLS 1.3 remains enabled.
+                if (ServicePointManager.SecurityProtocol != (SecurityProtocolType)0)
+                {
+                    ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+                }
+            }
+            catch
+            {
+            }
+        }
+
         public static void SearchCityAsync(string query, bool useEnglish, Action<List<GeoCityResult>> onComplete)
         {
             if (string.IsNullOrEmpty(query) || string.IsNullOrEmpty(query.Trim()))
@@ -420,13 +399,7 @@ namespace FrenchiePet
                 List<GeoCityResult> list = new List<GeoCityResult>();
                 try
                 {
-                    try
-                    {
-                        ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-                    }
-                    catch
-                    {
-                    }
+                    EnsureModernTls();
 
                     string url = "https://geocoding-api.open-meteo.com/v1/search?name="
                         + Uri.EscapeDataString(trimmed)
@@ -481,13 +454,7 @@ namespace FrenchiePet
                 bool succeeded = false;
                 try
                 {
-                    try
-                    {
-                        ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
-                    }
-                    catch
-                    {
-                    }
+                    EnsureModernTls();
 
                     double lat = cachedLat;
                     double lon = cachedLon;

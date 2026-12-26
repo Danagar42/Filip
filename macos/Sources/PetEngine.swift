@@ -31,6 +31,7 @@ final class PetEngine {
     var umbrellaOffsetFromRight: CGFloat = 365
 
     var showUmbrella: Bool = false
+    private var autoUmbrellaActive: Bool = false
     var isDarkAppearance: Bool = false
     var weather: WeatherSnapshot? = nil
 
@@ -61,6 +62,8 @@ final class PetEngine {
     private var sweatAccum: Double = 0
     private var weatherParticleAccum: Double = 0
     private var crumbBiteTimer: Double = 0
+    private var eatingArrived: Bool = false
+    private var drinkingArrived: Bool = false
     private var greetingArrived: Bool = false
     private var greetingTargetX: CGFloat = 400
 
@@ -122,7 +125,8 @@ final class PetEngine {
     // MARK: - Main Update Loop
 
     func update(dt: Double, screen: CGRect, mouse: CGPoint) {
-        let clampedDt = min(dt, 0.05)
+        let clampedDt = min(max(dt, 0.0), 0.25)
+        let pomoDt = min(max(dt, 0.0), 5.0)
         let floorY = screen.minY
         let halfW = displaySize.width * 0.42
         let minX = screen.minX + halfW
@@ -136,8 +140,8 @@ final class PetEngine {
             needs.save()
         }
 
-        // Pomodoro timer
-        let pomoEvent = pomodoro.update(dt: clampedDt)
+        // Pomodoro timer uses real elapsed time (not capped at 50ms) so 10Hz idle mode stays accurate.
+        let pomoEvent = pomodoro.update(dt: pomoDt)
         if pomoEvent == .workFinished {
             if quietMode {
                 toggleQuietMode(screen: screen)
@@ -251,7 +255,7 @@ final class PetEngine {
             zzzAccum += clampedDt
             if zzzAccum >= 1.4 {
                 zzzAccum = 0
-                spawnParticle(kind: .zzz, at: CGPoint(x: position.x + (facingRight ? 18 : -18), y: position.y + displaySize.height * 0.65), vx: 8, vy: 28)
+                spawnParticle(kind: .zzz, at: CGPoint(x: position.x + (facingRight ? 18 : -18), y: position.y + displaySize.height * 0.65), vx: 8, vy: 28, lifetime: 1.65)
             }
             if !quietMode && (stateTimer <= 0 || needs.energy > 95) {
                 enterState(.stretch, duration: 1.6)
@@ -260,11 +264,17 @@ final class PetEngine {
         case .eating:
             let targetX = foodBowlPosition(in: screen).x
             let dx = targetX - position.x
-            if abs(dx) > 18 {
+            if !eatingArrived && abs(dx) > 18 {
                 currentClipKey = "EatingApproach"
                 facingRight = dx > 0
                 position.x += (dx > 0 ? 1 : -1) * 165.0 * CGFloat(clampedDt)
+                // Do not let the eating animation timer expire while still walking across a wide screen.
+                stateTimer += clampedDt
             } else {
+                if !eatingArrived {
+                    eatingArrived = true
+                    stateTimer = 4.5
+                }
                 currentClipKey = "EatingBite"
                 facingRight = targetX >= position.x
                 if stateTimer <= 0 {
@@ -305,11 +315,16 @@ final class PetEngine {
         case .drinking:
             let targetX = waterBowlPosition(in: screen).x
             let dx = targetX - position.x
-            if abs(dx) > 18 {
+            if !drinkingArrived && abs(dx) > 18 {
                 currentClipKey = "Walk"
                 facingRight = dx > 0
                 position.x += (dx > 0 ? 1 : -1) * 130.0 * CGFloat(clampedDt)
+                stateTimer += clampedDt
             } else {
+                if !drinkingArrived {
+                    drinkingArrived = true
+                    stateTimer = 3.2
+                }
                 currentClipKey = "LickGround"
                 if stateTimer <= 0 {
                     needs.onDrank()
@@ -495,6 +510,7 @@ final class PetEngine {
                 if crumbBiteTimer >= 0.65 {
                     crumbBiteTimer = 0
                     crumbs.removeFirst()
+                    needs.onCrumbEaten()
                 }
             }
 
@@ -548,7 +564,7 @@ final class PetEngine {
                 tr.carriedByPet = false
                 tr.position = CGPoint(x: position.x + (facingRight ? 26 : -26), y: floorY + 10)
                 treasure = tr
-                needs.onPetted()
+                needs.onPlayed()
                 spawnBurst(kind: .star, count: 4, at: CGPoint(x: position.x, y: position.y + displaySize.height * 0.75))
                 enterState(.play, duration: 2.2)
             }
@@ -603,7 +619,7 @@ final class PetEngine {
         // Priority interrupts
         if quietMode && state != .goingToBed && state != .sleep && state != .sleepFloor && state != .dragging && state != .falling {
             enterState(.goingToBed, duration: 20)
-        } else if !quietMode && state != .dragging && state != .falling && state != .laserChase {
+        } else if !quietMode && state != .dragging && state != .falling && state != .laserChase && state != .jump {
             if activeToy != nil && state != .fetching {
                 enterState(.fetching, duration: 25)
             } else if activeBug != nil && state != .butterflyHunt && activeToy == nil {
@@ -714,6 +730,8 @@ final class PetEngine {
         frameIndex = 0
         frameTimerMs = 0
         stateTimer = duration
+        eatingArrived = false
+        drinkingArrived = false
         if newState == .digging {
             let startThrough = digThroughPendingManual || Double.random(in: 0...1) < 0.12
             digThroughPendingManual = false
@@ -733,6 +751,8 @@ final class PetEngine {
 
     func triggerDigThrough(screen: CGRect) {
         quietMode = false
+        settings.chaseCursor = false
+        settings.save()
         laserActive = false
         tugRope = nil
         position.y = screen.minY
@@ -845,6 +865,15 @@ final class PetEngine {
     }
 
     func petByUser(at localPoint: CGPoint, size: CGSize, isDoubleClick: Bool) {
+        if isDoubleClick && quietMode {
+            quietMode = false
+            sleepingFromCall = false
+            needs.onPetted()
+            spawnBurst(kind: .heart, count: 2, at: CGPoint(x: position.x, y: position.y + size.height * 0.78))
+            enterState(.stretch, duration: 1.5)
+            return
+        }
+
         needs.onPetted()
         let relY = max(0, min(1, localPoint.y / max(1, size.height)))
         let rawRelX = max(0, min(1, localPoint.x / max(1, size.width)))
@@ -941,8 +970,33 @@ final class PetEngine {
         }
     }
 
+    func handleCallStateChanged(isActive: Bool, screen: CGRect) {
+        guard settings.pauseInCalls else {
+            if sleepingFromCall {
+                sleepingFromCall = false
+                if quietMode && !pomodoro.isActive {
+                    toggleQuietMode(screen: screen)
+                }
+            }
+            return
+        }
+
+        if isActive && !quietMode && !sleepingFromCall {
+            sleepingFromCall = true
+            toggleQuietMode(screen: screen)
+        } else if !isActive && sleepingFromCall {
+            sleepingFromCall = false
+            if quietMode && !pomodoro.isActive {
+                toggleQuietMode(screen: screen)
+            }
+        }
+    }
+
     func toggleUmbrella() {
         showUmbrella.toggle()
+        if !showUmbrella {
+            autoUmbrellaActive = false
+        }
     }
 
     func spawnBalloon(screen: CGRect) {
@@ -954,6 +1008,8 @@ final class PetEngine {
 
     func startTugOfWar(screen: CGRect, mouse: CGPoint) {
         quietMode = false
+        settings.chaseCursor = false
+        settings.save()
         let anchor = CGPoint(x: position.x + (facingRight ? 26 : -26), y: position.y + 34)
         tugRope = TugRopeProp(timer: 7.0, tensionPhase: 0, userEnd: mouse == .zero ? CGPoint(x: anchor.x + 80, y: anchor.y + 20) : mouse)
         enterState(.tugOfWar, duration: 7.0)
@@ -962,12 +1018,19 @@ final class PetEngine {
     func applyWeather(_ snapshot: WeatherSnapshot?) {
         weather = snapshot
         if let snap = snapshot, settings.autoWeather && snap.isRaining {
-            showUmbrella = true
+            if !showUmbrella {
+                showUmbrella = true
+                autoUmbrellaActive = true
+            }
+        } else if autoUmbrellaActive {
+            showUmbrella = false
+            autoUmbrellaActive = false
         }
     }
 
     func feedNow(screen: CGRect) {
         quietMode = false
+        settings.chaseCursor = false
         settings.showFoodBowl = true
         settings.save()
         enterState(.eating, duration: 4.5)
@@ -975,6 +1038,8 @@ final class PetEngine {
 
     func triggerAction(_ action: PetState, screen: CGRect) {
         quietMode = false
+        settings.chaseCursor = false
+        settings.save()
         let halfW = displaySize.width * 0.45
         let minX = screen.minX + halfW
         let maxX = max(minX, screen.maxX - halfW)
@@ -1119,7 +1184,7 @@ final class PetEngine {
         if hypot(petCenter.x - bal.position.x, petCenter.y - bal.position.y) < 42 {
             bal.velocity.dx = CGFloat.random(in: -140...140)
             bal.velocity.dy = 260
-            needs.onPetted()
+            needs.onPlayed()
             spawnBurst(kind: .star, count: 2, at: bal.position)
         }
 
@@ -1139,8 +1204,8 @@ final class PetEngine {
         treasure = tr
     }
 
-    func spawnParticle(kind: ParticleKind, at pos: CGPoint, vx: CGFloat, vy: CGFloat) {
-        particles.append(FloatingParticle(kind: kind, position: pos, velocity: CGVector(dx: vx, dy: vy), age: 0, lifetime: 1.35, scale: settings.scale))
+    func spawnParticle(kind: ParticleKind, at pos: CGPoint, vx: CGFloat, vy: CGFloat, lifetime: Double = 1.35) {
+        particles.append(FloatingParticle(kind: kind, position: pos, velocity: CGVector(dx: vx, dy: vy), age: 0, lifetime: lifetime, scale: settings.scale))
     }
 
     func spawnBurst(kind: ParticleKind, count: Int, at pos: CGPoint) {

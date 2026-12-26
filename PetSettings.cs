@@ -190,12 +190,6 @@ namespace FrenchiePet
             Hunger = cfg.HungerDefault;
             Loneliness = cfg.LonelinessDefault;
             if (LastSeenUtc == null) LastSeenUtc = "";
-            if (LastRoutineArrivalDate == null) LastRoutineArrivalDate = "";
-            if (LastRoutineLunchDate == null) LastRoutineLunchDate = "";
-            if (RoutineArrivalSamples < 0) RoutineArrivalSamples = 0;
-            if (RoutineLunchSamples < 0) RoutineLunchSamples = 0;
-            if (double.IsNaN(RoutineArrivalHourAvg) || double.IsInfinity(RoutineArrivalHourAvg) || RoutineArrivalHourAvg > 24.0) RoutineArrivalHourAvg = -1.0;
-            if (double.IsNaN(RoutineLunchHourAvg) || double.IsInfinity(RoutineLunchHourAvg) || RoutineLunchHourAvg > 24.0) RoutineLunchHourAvg = -1.0;
             if (FirstMetUtc == null) FirstMetUtc = "";
             PetsCount = 0;
             MealsFed = 0;
@@ -236,23 +230,30 @@ namespace FrenchiePet
         {
             if (!string.IsNullOrEmpty(path) && File.Exists(path))
             {
+                PetSettings loaded = TryReadSettingsFile(path);
+                if (loaded != null)
+                {
+                    return loaded;
+                }
+
+                // Preserve the corrupt file before falling back to backup or defaults.
                 try
                 {
-                    byte[] bytes = File.ReadAllBytes(path);
-                    using (MemoryStream ms = new MemoryStream(bytes))
-                    {
-                        DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(PetSettings));
-                        PetSettings loaded = ser.ReadObject(ms) as PetSettings;
-                        if (loaded != null)
-                        {
-                            loaded.ClampValues();
-                            return loaded;
-                        }
-                    }
+                    File.Copy(path, path + ".corrupt", true);
                 }
-                catch (Exception ex)
+                catch
                 {
-                    AppLogger.Warn("Settings", "Failed to load settings.json, falling back to defaults/registry: " + ex.Message);
+                }
+
+                string backupPath = path + ".bak";
+                if (File.Exists(backupPath))
+                {
+                    PetSettings fromBak = TryReadSettingsFile(backupPath);
+                    if (fromBak != null)
+                    {
+                        AppLogger.Warn("Settings", "Recovered settings.json from settings.json.bak.");
+                        return fromBak;
+                    }
                 }
             }
 
@@ -263,6 +264,29 @@ namespace FrenchiePet
             }
             s.ClampValues();
             return s;
+        }
+
+        private static PetSettings TryReadSettingsFile(string path)
+        {
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(path);
+                using (MemoryStream ms = new MemoryStream(bytes))
+                {
+                    DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(PetSettings));
+                    PetSettings loaded = ser.ReadObject(ms) as PetSettings;
+                    if (loaded != null)
+                    {
+                        loaded.ClampValues();
+                        return loaded;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("Settings", "Failed to load " + path + ": " + ex.Message);
+            }
+            return null;
         }
 
         public void Save()
@@ -289,7 +313,7 @@ namespace FrenchiePet
                     File.WriteAllBytes(tmpPath, data);
                     if (File.Exists(path))
                     {
-                        File.Replace(tmpPath, path, null);
+                        File.Replace(tmpPath, path, path + ".bak");
                     }
                     else
                     {

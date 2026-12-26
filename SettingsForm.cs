@@ -70,7 +70,6 @@ namespace FrenchiePet
         public SettingsForm(
             Icon appIcon,
             PetSettings settings,
-            PetNeeds needs,
             Action<bool> onApply,
             Action onCheckUpdates,
             Action onTogglePomodoro,
@@ -87,7 +86,9 @@ namespace FrenchiePet
                 Icon = appIcon;
             }
 
-            float dpi = NativeMethods.GetDpiScaleForPoint(Cursor.Position);
+            Point targetCursor = Cursor.Position;
+            Rectangle targetWa = Screen.FromPoint(targetCursor).WorkingArea;
+            float dpi = NativeMethods.GetDpiScaleForPoint(targetCursor);
             if (dpi < 1.0f) dpi = 1.0f;
 
             AutoScaleMode = AutoScaleMode.None;
@@ -95,12 +96,15 @@ namespace FrenchiePet
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.Manual;
             TopMost = true;
             BackColor = BgCanvas;
             ForeColor = InkDark;
 
             BuildAllControls(dpi);
+            Location = new Point(
+                targetWa.Left + (targetWa.Width - Width) / 2,
+                targetWa.Top + (targetWa.Height - Height) / 2);
             LoadValues();
             _suppressEvents = false;
         }
@@ -108,8 +112,14 @@ namespace FrenchiePet
         private void BuildAllControls(float dpi)
         {
             SuspendLayout();
-            DisposeOwnedFonts();
+            Control[] oldControls = new Control[Controls.Count];
+            Controls.CopyTo(oldControls, 0);
             Controls.Clear();
+            for (int i = 0; i < oldControls.Length; i++)
+            {
+                if (oldControls[i] != null) oldControls[i].Dispose();
+            }
+            DisposeOwnedFonts();
             _navButtons.Clear();
             _pages.Clear();
 
@@ -510,10 +520,15 @@ namespace FrenchiePet
             {
                 if (_suppressEvents) return;
                 SaveAndNotify(false);
-                _suppressEvents = true;
-                BuildAllControls(dpi);
-                LoadValues();
-                _suppressEvents = false;
+                if (IsDisposed || !IsHandleCreated) return;
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    if (IsDisposed) return;
+                    _suppressEvents = true;
+                    BuildAllControls(dpi);
+                    LoadValues();
+                    _suppressEvents = false;
+                });
             };
 
             return card;
@@ -748,13 +763,19 @@ namespace FrenchiePet
             SaveAndNotify(true);
         }
 
+        internal static string QuoteExplorerArgument(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return "\"\"";
+            return "\"" + path.Replace("\"", "") + "\"";
+        }
+
         private static void OnOpenLogsClicked(object sender, EventArgs e)
         {
             try
             {
                 string dir = AppLogger.GetLogDirectory();
                 Directory.CreateDirectory(dir);
-                Process.Start("explorer.exe", dir);
+                Process.Start("explorer.exe", QuoteExplorerArgument(dir));
             }
             catch (Exception ex)
             {

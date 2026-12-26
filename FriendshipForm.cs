@@ -28,7 +28,9 @@ namespace FrenchiePet
 
         public FriendshipForm(Icon appIcon, PetSettings settings, PetNeeds needs)
         {
-            float dpi = NativeMethods.GetDpiScaleForPoint(Cursor.Position);
+            Point targetCursor = Cursor.Position;
+            Rectangle targetWa = Screen.FromPoint(targetCursor).WorkingArea;
+            float dpi = NativeMethods.GetDpiScaleForPoint(targetCursor);
             if (dpi < 1.0f) dpi = 1.0f;
 
             int pad = ScalePx(20, dpi);
@@ -42,7 +44,7 @@ namespace FrenchiePet
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.Manual;
             TopMost = true;
             BackColor = BgCanvas;
             ForeColor = InkDark;
@@ -139,6 +141,9 @@ namespace FrenchiePet
             AcceptButton = closeBtn;
 
             ClientSize = new Size(clientW, y + btnH + ScalePx(18, dpi));
+            Location = new Point(
+                targetWa.Left + (targetWa.Width - Width) / 2,
+                targetWa.Top + (targetWa.Height - Height) / 2);
             RefreshStats(settings, needs);
         }
 

@@ -81,7 +81,6 @@ namespace FrenchiePet
         public int BottomPadding { get; private set; }
         public int SpriteBodyHeight { get; private set; }
         public float DpiScale { get; private set; }
-        public bool HadOpaqueBackgroundRemoved { get; private set; }
         public bool HasBuiltInSleepBed { get; private set; }
 
         public SpriteAtlas(Bitmap sheet)
@@ -118,7 +117,6 @@ namespace FrenchiePet
                         if (!hasTransparentBackground)
                         {
                             RemoveOpaqueWhiteBorderFloodFill(cell);
-                            HadOpaqueBackgroundRemoved = true;
                         }
 
                         Rectangle bounds = FindOpaqueBounds(cell, 20);
@@ -530,7 +528,7 @@ namespace FrenchiePet
                 // Draw sprite shifted downward and clipped at the ground line
                 if (sinkPx < SpriteBodyHeight)
                 {
-                    var prevClip = g.Clip;
+                    GraphicsState savedClip = g.Save();
                     g.SetClip(new Rectangle(0, 0, ScaledWidth, groundLineY));
                     try
                     {
@@ -549,7 +547,7 @@ namespace FrenchiePet
                     }
                     finally
                     {
-                        g.Clip = prevClip;
+                        g.Restore(savedClip);
                     }
                 }
 

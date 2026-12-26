@@ -112,7 +112,7 @@ namespace FrenchiePet
         public static AnimationManifest LoadDefaultOrFromDisk(string filePath)
         {
             Dictionary<string, AnimationClipDef> defaults = CreateDefaultClips();
-            if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
+            if (AppLogger.UseExternalAssets && !string.IsNullOrEmpty(filePath) && File.Exists(filePath))
             {
                 try
                 {
@@ -145,31 +145,23 @@ namespace FrenchiePet
             {
             }
 
-            return new AnimationManifest("frenchie_sheet.png", SpriteAtlas.Rows, SpriteAtlas.Cols, defaults);
-        }
-
-        public static void SaveDefaultIfMissing(string filePath)
-        {
-            try
+            if (!string.IsNullOrEmpty(filePath) && File.Exists(filePath))
             {
-                if (string.IsNullOrEmpty(filePath) || File.Exists(filePath)) return;
-                AnimationManifestData data = new AnimationManifestData
+                try
                 {
-                    SpriteSheet = "frenchie_sheet.png",
-                    Rows = SpriteAtlas.Rows,
-                    Cols = SpriteAtlas.Cols,
-                    Clips = CreateDefaultClips()
-                };
-                using (MemoryStream ms = new MemoryStream())
+                    byte[] bytes = File.ReadAllBytes(filePath);
+                    using (MemoryStream ms = new MemoryStream(bytes))
+                    {
+                        AnimationManifest loaded = LoadFromStream(ms, defaults);
+                        if (loaded != null) return loaded;
+                    }
+                }
+                catch
                 {
-                    DataContractJsonSerializer ser = new DataContractJsonSerializer(typeof(AnimationManifestData));
-                    ser.WriteObject(ms, data);
-                    File.WriteAllBytes(filePath, ms.ToArray());
                 }
             }
-            catch
-            {
-            }
+
+            return new AnimationManifest("frenchie_sheet.png", SpriteAtlas.Rows, SpriteAtlas.Cols, defaults);
         }
 
         private static Dictionary<string, AnimationClipDef> CreateDefaultClips()

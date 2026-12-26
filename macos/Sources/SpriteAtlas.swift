@@ -12,6 +12,27 @@ final class SpriteAtlas {
     private var rightFrames: [Int: [NSImage]] = [:]
     private var leftFrames: [Int: [NSImage]] = [:]
 
+    init(headlessForTesting: Bool) {
+        self.rows = 18
+        self.cols = 4
+        self.frameSize = CGSize(width: 120, height: 124)
+        self.hasBuiltInSleepBed = headlessForTesting
+        self.clips = [
+            "Idle": ClipData(row: 0, frames: 4, loop: true, durationsMs: [1400, 1400, 90, 90]),
+            "Walk": ClipData(row: 1, frames: 4, loop: true, durationsMs: [165, 165, 165, 165]),
+            "Run": ClipData(row: 2, frames: 4, loop: true, durationsMs: [75, 75, 75, 75]),
+            "Sit": ClipData(row: 3, frames: 4, loop: true, durationsMs: [520, 520, 520, 520]),
+            "Sleep": ClipData(row: 4, frames: 4, loop: true, durationsMs: [620, 620, 620, 620]),
+            "Jump": ClipData(row: 5, frames: 4, loop: false, durationsMs: [120, 120, 120, 120]),
+            "Play": ClipData(row: 6, frames: 4, loop: true, durationsMs: [220, 160, 160, 280]),
+            "Stretch": ClipData(row: 7, frames: 4, loop: false, durationsMs: [300, 620, 340, 280]),
+            "EatingApproach": ClipData(row: 2, frames: 4, loop: true, durationsMs: [145, 145, 145, 145]),
+            "EatingBite": ClipData(row: 8, frames: 4, loop: true, durationsMs: [175, 175, 175, 175]),
+            "LickGround": ClipData(row: 11, frames: 4, loop: true, durationsMs: [165, 165, 165, 165]),
+            "ButterflyHunt": ClipData(row: 2, frames: 4, loop: true, durationsMs: [90, 90, 90, 90])
+        ]
+    }
+
     init?() {
         guard let manifestURL = Self.findResource(name: "animations", ext: "json"),
               let sheetURL = Self.findResource(name: "frenchie_sheet", ext: "png"),

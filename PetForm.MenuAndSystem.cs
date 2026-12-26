@@ -34,6 +34,7 @@ namespace FrenchiePet
             _chaseMenuItem.CheckOnClick = true;
             _chaseMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 _chaseCursor = _chaseMenuItem.Checked;
                 if (_chaseCursor)
                 {
@@ -56,6 +57,7 @@ namespace FrenchiePet
             _shimejiMenuItem.Checked = _sitOnWindows;
             _shimejiMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 _sitOnWindows = _shimejiMenuItem.Checked;
                 _settings.SitOnWindows = _sitOnWindows;
                 _settings.Save();
@@ -72,19 +74,19 @@ namespace FrenchiePet
             _bedMenuItem = new ToolStripMenuItem(Strings.MenuOrangeBed);
             _bedMenuItem.CheckOnClick = true;
             _bedMenuItem.Checked = _settings.ShowBed;
-            _bedMenuItem.CheckedChanged += delegate { ToggleBed(_bedMenuItem.Checked, true); };
+            _bedMenuItem.CheckedChanged += delegate { if (_suppressMenuEvents) return; ToggleBed(_bedMenuItem.Checked, true); };
             toysMenu.DropDownItems.Add(_bedMenuItem);
 
             _bowlMenuItem = new ToolStripMenuItem(Strings.MenuFoodBowl);
             _bowlMenuItem.CheckOnClick = true;
             _bowlMenuItem.Checked = _settings.ShowFoodBowl;
-            _bowlMenuItem.CheckedChanged += delegate { ToggleFoodBowl(_bowlMenuItem.Checked, true); };
+            _bowlMenuItem.CheckedChanged += delegate { if (_suppressMenuEvents) return; ToggleFoodBowl(_bowlMenuItem.Checked, true); };
             toysMenu.DropDownItems.Add(_bowlMenuItem);
 
             _waterBowlMenuItem = new ToolStripMenuItem(Strings.MenuWaterBowl);
             _waterBowlMenuItem.CheckOnClick = true;
             _waterBowlMenuItem.Checked = _settings.ShowWaterBowl;
-            _waterBowlMenuItem.CheckedChanged += delegate { ToggleWaterBowl(_waterBowlMenuItem.Checked, true); };
+            _waterBowlMenuItem.CheckedChanged += delegate { if (_suppressMenuEvents) return; ToggleWaterBowl(_waterBowlMenuItem.Checked, true); };
             toysMenu.DropDownItems.Add(_waterBowlMenuItem);
 
             _umbrellaMenuItem = new ToolStripMenuItem(Strings.MenuRainUmbrella);
@@ -92,7 +94,7 @@ namespace FrenchiePet
             _umbrellaMenuItem.Checked = false;
             _umbrellaMenuItem.CheckedChanged += delegate
             {
-                if (_updatingUmbrellaMenu) return;
+                if (_suppressMenuEvents || _updatingUmbrellaMenu) return;
                 ToggleUmbrella(_umbrellaMenuItem.Checked, false);
             };
             toysMenu.DropDownItems.Add(_umbrellaMenuItem);
@@ -108,6 +110,7 @@ namespace FrenchiePet
             _laserMenuItem.CheckOnClick = true;
             _laserMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 _laserMenuRequested = _laserMenuItem.Checked;
                 if (!_laserMenuRequested && _laserActive)
                 {
@@ -153,6 +156,7 @@ namespace FrenchiePet
             _autonomousMenuItem.Checked = _autonomousLife;
             _autonomousMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 _autonomousLife = _autonomousMenuItem.Checked;
                 _settings.AutonomousLife = _autonomousLife;
                 _settings.Save();
@@ -164,6 +168,7 @@ namespace FrenchiePet
             _peekMenuItem.Checked = _peekEnabled;
             _peekMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 _peekEnabled = _peekMenuItem.Checked;
                 _settings.PeekFromEdge = _peekEnabled;
                 _settings.Save();
@@ -179,6 +184,7 @@ namespace FrenchiePet
             _hotDayMenuItem.Checked = _needs.HotDayMode;
             _hotDayMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 if (!_updatingWeatherUi && _autoWeather)
                 {
                     _autoWeather = false;
@@ -210,7 +216,7 @@ namespace FrenchiePet
             _autoWeatherMenuItem.Checked = _autoWeather;
             _autoWeatherMenuItem.CheckedChanged += delegate
             {
-                if (_updatingWeatherUi) return;
+                if (_suppressMenuEvents || _updatingWeatherUi) return;
                 _autoWeather = _autoWeatherMenuItem.Checked;
                 _settings.AutoWeather = _autoWeather;
                 if (_autoWeather)
@@ -232,6 +238,7 @@ namespace FrenchiePet
             _desktopReactionsMenuItem.Checked = _desktopReactions;
             _desktopReactionsMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 _desktopReactions = _desktopReactionsMenuItem.Checked;
                 _settings.DesktopReactions = _desktopReactions;
                 _settings.Save();
@@ -243,6 +250,7 @@ namespace FrenchiePet
             _breakRemindersMenuItem.Checked = _breakReminders;
             _breakRemindersMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 _breakReminders = _breakRemindersMenuItem.Checked;
                 _settings.BreakReminders = _breakReminders;
                 _settings.Save();
@@ -254,6 +262,7 @@ namespace FrenchiePet
             _thoughtBubblesMenuItem.Checked = _showThoughtBubbles;
             _thoughtBubblesMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 _showThoughtBubbles = _thoughtBubblesMenuItem.Checked;
                 _settings.ShowThoughtBubbles = _showThoughtBubbles;
                 _settings.Save();
@@ -270,6 +279,7 @@ namespace FrenchiePet
             _fullscreenMenuItem.Checked = _pauseInFullscreen;
             _fullscreenMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 _pauseInFullscreen = _fullscreenMenuItem.Checked;
                 _settings.PauseInFullscreen = _pauseInFullscreen;
                 _settings.Save();
@@ -285,13 +295,13 @@ namespace FrenchiePet
             _pauseInCallsMenuItem.Checked = _pauseInCalls;
             _pauseInCallsMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 _pauseInCalls = _pauseInCallsMenuItem.Checked;
                 _settings.PauseInCalls = _pauseInCalls;
                 _settings.Save();
                 if (!_pauseInCalls && _sleepingFromCall)
                 {
-                    _sleepingFromCall = false;
-                    if (_forcedSleep && !_pomodoro.IsActive)
+                    if (_lifecycle.ReleaseSleep(SleepReason.Call) && !_pomodoro.IsActive)
                     {
                         WakeUpFromQuietSleep();
                     }
@@ -304,6 +314,7 @@ namespace FrenchiePet
             _autoUpdateMenuItem.Checked = _settings.AutoUpdate;
             _autoUpdateMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 _settings.AutoUpdate = _autoUpdateMenuItem.Checked;
                 _settings.Save();
             };
@@ -314,6 +325,7 @@ namespace FrenchiePet
             _startupMenuItem.Checked = PetSettings.IsStartupEnabled();
             _startupMenuItem.CheckedChanged += delegate
             {
+                if (_suppressMenuEvents) return;
                 PetSettings.SetStartupEnabled(_startupMenuItem.Checked);
             };
             optsMenu.DropDownItems.Add(_startupMenuItem);
@@ -560,6 +572,9 @@ namespace FrenchiePet
             {
                 _umbrella.SnapToTaskbar();
             }
+            for (int i = 0; i < _snowdrifts.Count; i++) if (!_snowdrifts[i].IsDisposed) _snowdrifts[i].ClampToWorkArea(wa);
+            for (int i = 0; i < _puddles.Count; i++) if (!_puddles[i].IsDisposed) _puddles[i].ClampToWorkArea(wa);
+            for (int i = 0; i < _autumnLeaves.Count; i++) if (!_autumnLeaves[i].IsDisposed) _autumnLeaves[i].ClampToWorkArea(wa);
             CheckMonitorDpiChange();
             RenderCurrentFrame(true);
         }
@@ -624,6 +639,9 @@ namespace FrenchiePet
             for (int i = 0; i < _crumbs.Count; i++) _crumbs[i].RebuildGraphic(pScale);
             for (int i = 0; i < _treasures.Count; i++) _treasures[i].RebuildGraphic(pScale);
             for (int i = 0; i < _butterflies.Count; i++) _butterflies[i].RebuildGraphic(pScale);
+            for (int i = 0; i < _snowdrifts.Count; i++) if (!_snowdrifts[i].IsDisposed) _snowdrifts[i].RebuildForScale(pScale);
+            for (int i = 0; i < _puddles.Count; i++) if (!_puddles[i].IsDisposed) _puddles[i].RebuildForScale(pScale);
+            for (int i = 0; i < _autumnLeaves.Count; i++) if (!_autumnLeaves[i].IsDisposed) _autumnLeaves[i].RebuildForScale(pScale);
             if (_sunbeam != null && !_sunbeam.IsDisposed)
             {
                 _sunbeam.RebuildGraphic(pScale);
@@ -837,7 +855,7 @@ namespace FrenchiePet
             {
                 SetTemporarilyHidden(false, DateTime.MinValue);
             }
-            SendToBedQuietly();
+            SendToBedQuietly(SleepReason.Pomodoro);
             UpdateMoodStatusText();
             ShowTrayBalloon(Strings.FormatPomodoroStarted(workMinutes));
         }
@@ -889,7 +907,7 @@ namespace FrenchiePet
                 {
                     SetTemporarilyHidden(false, DateTime.MinValue);
                 }
-                SendToBedQuietly();
+                SendToBedQuietly(SleepReason.Pomodoro);
                 ShowTrayBalloon(Strings.FormatPomodoroRestarting(_pomodoro.WorkMinutes, _pomodoro.CompletedSessions + 1));
             }
 
@@ -1013,7 +1031,6 @@ namespace FrenchiePet
             _settingsForm = new SettingsForm(
                 icon,
                 _settings,
-                _needs,
                 ApplySettingsFromDialog,
                 delegate { StartUpdateCheck(true); },
                 delegate
@@ -1026,29 +1043,40 @@ namespace FrenchiePet
             _settingsForm.Show();
         }
 
+        private bool _suppressMenuEvents = false;
+
         private void SyncMenuRuntimeState()
         {
-            if (_quietSleepMenuItem != null)
+            bool prevSuppress = _suppressMenuEvents;
+            _suppressMenuEvents = true;
+            try
             {
-                _quietSleepMenuItem.Checked = _forcedSleep;
-                _quietSleepMenuItem.Text = _forcedSleep ? Strings.MenuWakeUp : Strings.MenuQuietSleep;
+                if (_quietSleepMenuItem != null)
+                {
+                    _quietSleepMenuItem.Checked = _forcedSleep;
+                    _quietSleepMenuItem.Text = _forcedSleep ? Strings.MenuWakeUp : Strings.MenuQuietSleep;
+                }
+                if (_chaseMenuItem != null) _chaseMenuItem.Checked = _chaseCursor;
+                if (_laserMenuItem != null) _laserMenuItem.Checked = _laserMenuRequested || _laserActive;
+                if (_umbrellaMenuItem != null)
+                {
+                    _updatingUmbrellaMenu = true;
+                    try
+                    {
+                        _umbrellaMenuItem.Checked = (_umbrella != null && !_umbrella.IsDisposed && _umbrella.Visible);
+                    }
+                    finally
+                    {
+                        _updatingUmbrellaMenu = false;
+                    }
+                }
+                if (_pomodoroStopItem != null) _pomodoroStopItem.Enabled = _pomodoro.IsActive;
+                if (_hideShowNowItem != null) _hideShowNowItem.Enabled = _temporarilyHidden;
             }
-            if (_chaseMenuItem != null) _chaseMenuItem.Checked = _chaseCursor;
-            if (_laserMenuItem != null) _laserMenuItem.Checked = _laserMenuRequested || _laserActive;
-            if (_umbrellaMenuItem != null)
+            finally
             {
-                _updatingUmbrellaMenu = true;
-                try
-                {
-                    _umbrellaMenuItem.Checked = (_umbrella != null && !_umbrella.IsDisposed && _umbrella.Visible);
-                }
-                finally
-                {
-                    _updatingUmbrellaMenu = false;
-                }
+                _suppressMenuEvents = prevSuppress;
             }
-            if (_pomodoroStopItem != null) _pomodoroStopItem.Enabled = _pomodoro.IsActive;
-            if (_hideShowNowItem != null) _hideShowNowItem.Enabled = _temporarilyHidden;
         }
 
         private void RebuildContextMenu()
@@ -1092,51 +1120,59 @@ namespace FrenchiePet
             _autoWeather = _settings.AutoWeather;
             _needs.HotDayMode = _settings.HotDayMode;
 
-            if (_autonomousMenuItem != null) _autonomousMenuItem.Checked = _autonomousLife;
-            if (_shimejiMenuItem != null) _shimejiMenuItem.Checked = _sitOnWindows;
-            if (_peekMenuItem != null) _peekMenuItem.Checked = _peekEnabled;
-            if (_desktopReactionsMenuItem != null) _desktopReactionsMenuItem.Checked = _desktopReactions;
-            if (_breakRemindersMenuItem != null) _breakRemindersMenuItem.Checked = _breakReminders;
-            if (_thoughtBubblesMenuItem != null) _thoughtBubblesMenuItem.Checked = _showThoughtBubbles;
-            if (_fullscreenMenuItem != null) _fullscreenMenuItem.Checked = _pauseInFullscreen;
-            if (_pauseInCallsMenuItem != null) _pauseInCallsMenuItem.Checked = _pauseInCalls;
-            if (_autoUpdateMenuItem != null) _autoUpdateMenuItem.Checked = _settings.AutoUpdate;
-            if (_startupMenuItem != null) _startupMenuItem.Checked = PetSettings.IsStartupEnabled();
-
-            if (!_sitOnWindows && _perchedWindow != IntPtr.Zero) DetachFromWindow(true);
-            if (!_peekEnabled && _state == PetState.Peeking) ExitPeekToTaskbar();
-            if (!_showThoughtBubbles)
-            {
-                ClearParticlesOfKind(ParticleKind.ThoughtBubble);
-                _activeThoughtDesire = PetDesire.None;
-            }
-            if (!_pauseInFullscreen && _pausedForFullscreen) SetFullscreenPaused(false);
-
-            ToggleBed(_settings.ShowBed, false);
-            if (_bedMenuItem != null) _bedMenuItem.Checked = _settings.ShowBed;
-            ToggleFoodBowl(_settings.ShowFoodBowl, false);
-            if (_bowlMenuItem != null) _bowlMenuItem.Checked = _settings.ShowFoodBowl;
-            ToggleWaterBowl(_settings.ShowWaterBowl, false);
-            if (_waterBowlMenuItem != null) _waterBowlMenuItem.Checked = _settings.ShowWaterBowl;
-
-            if (Math.Abs(_sizeMultiplier - _settings.SizeMultiplier) > 0.05f)
-            {
-                SetScale(_settings.SizeMultiplier);
-            }
-
-            _updatingWeatherUi = true;
+            _suppressMenuEvents = true;
             try
             {
-                if (_hotDayMenuItem != null) _hotDayMenuItem.Checked = _settings.HotDayMode;
-                if (_autoWeatherMenuItem != null)
+                if (_autonomousMenuItem != null) _autonomousMenuItem.Checked = _autonomousLife;
+                if (_shimejiMenuItem != null) _shimejiMenuItem.Checked = _sitOnWindows;
+                if (_peekMenuItem != null) _peekMenuItem.Checked = _peekEnabled;
+                if (_desktopReactionsMenuItem != null) _desktopReactionsMenuItem.Checked = _desktopReactions;
+                if (_breakRemindersMenuItem != null) _breakRemindersMenuItem.Checked = _breakReminders;
+                if (_thoughtBubblesMenuItem != null) _thoughtBubblesMenuItem.Checked = _showThoughtBubbles;
+                if (_fullscreenMenuItem != null) _fullscreenMenuItem.Checked = _pauseInFullscreen;
+                if (_pauseInCallsMenuItem != null) _pauseInCallsMenuItem.Checked = _pauseInCalls;
+                if (_autoUpdateMenuItem != null) _autoUpdateMenuItem.Checked = _settings.AutoUpdate;
+                if (_startupMenuItem != null) _startupMenuItem.Checked = PetSettings.IsStartupEnabled();
+
+                if (!_sitOnWindows && _perchedWindow != IntPtr.Zero) DetachFromWindow(true);
+                if (!_peekEnabled && _state == PetState.Peeking) ExitPeekToTaskbar();
+                if (!_showThoughtBubbles)
                 {
-                    _autoWeatherMenuItem.Checked = _autoWeather;
-                    if (!_autoWeather) _autoWeatherMenuItem.Text = Strings.OptAutoWeather;
+                    ClearParticlesOfKind(ParticleKind.ThoughtBubble);
+                    _activeThoughtDesire = PetDesire.None;
+                }
+                if (!_pauseInFullscreen && _pausedForFullscreen) SetFullscreenPaused(false);
+
+                ToggleBed(_settings.ShowBed, false);
+                if (_bedMenuItem != null) _bedMenuItem.Checked = _settings.ShowBed;
+                ToggleFoodBowl(_settings.ShowFoodBowl, false);
+                if (_bowlMenuItem != null) _bowlMenuItem.Checked = _settings.ShowFoodBowl;
+                ToggleWaterBowl(_settings.ShowWaterBowl, false);
+                if (_waterBowlMenuItem != null) _waterBowlMenuItem.Checked = _settings.ShowWaterBowl;
+
+                if (Math.Abs(_sizeMultiplier - _settings.SizeMultiplier) > 0.05f)
+                {
+                    SetScale(_settings.SizeMultiplier);
+                }
+
+                _updatingWeatherUi = true;
+                try
+                {
+                    if (_hotDayMenuItem != null) _hotDayMenuItem.Checked = _settings.HotDayMode;
+                    if (_autoWeatherMenuItem != null)
+                    {
+                        _autoWeatherMenuItem.Checked = _autoWeather;
+                        if (!_autoWeather) _autoWeatherMenuItem.Text = Strings.OptAutoWeather;
+                    }
+                }
+                finally
+                {
+                    _updatingWeatherUi = false;
                 }
             }
             finally
             {
-                _updatingWeatherUi = false;
+                _suppressMenuEvents = false;
             }
 
             if (weatherLocationChanged)

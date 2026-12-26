@@ -20,6 +20,39 @@ final class OverlayWindow: NSWindow {
     }
 }
 
+// MARK: - Compact Clickable Prop Hit Window (Bed / Bowls)
+
+final class PropHitWindow: NSWindow {
+    var onClicked: (() -> Void)?
+
+    init(rect: NSRect) {
+        super.init(
+            contentRect: rect,
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        self.isOpaque = false
+        self.backgroundColor = NSColor(calibratedWhite: 0, alpha: 0.001)
+        self.hasShadow = false
+        self.ignoresMouseEvents = false
+        self.level = .floating
+        self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+
+        let hitView = PropHitView(frame: NSRect(origin: .zero, size: rect.size))
+        hitView.onClicked = { [weak self] in self?.onClicked?() }
+        self.contentView = hitView
+    }
+}
+
+private final class PropHitView: NSView {
+    var onClicked: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        onClicked?()
+    }
+}
+
 // MARK: - Interactive Pet Window (Tightly wraps Filip)
 
 final class PetWindow: NSWindow {
@@ -466,7 +499,7 @@ final class PetCanvasView: NSView {
         }
 
         // Subtle ground shadow when near floor
-        if let screen = NSScreen.main?.visibleFrame, engine.position.y <= screen.minY + 12 {
+        if let screen = (window?.screen ?? NSScreen.main)?.visibleFrame, engine.position.y <= screen.minY + 12 {
             let shadowW = size.width * 0.52
             let shadowRect = NSRect(x: (size.width - shadowW) / 2, y: 2, width: shadowW, height: 10)
             NSColor(calibratedWhite: 0, alpha: 0.16).setFill()

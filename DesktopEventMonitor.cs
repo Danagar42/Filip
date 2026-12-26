@@ -32,9 +32,12 @@ namespace FrenchiePet
         private IntPtr _lastFgWindow = IntPtr.Zero;
         private readonly List<IntPtr> _trackedWindows = new List<IntPtr>();
         private double _minCheckAccumMs = 0;
+        private double _surfaceRefreshAccumMs = 1000.0;
 
         private long _lastRecycleItems = -1;
         private double _recycleCheckAccumMs = 0;
+        private int _recycleQueryInFlight = 0;
+        private long _pendingRecycleItems = -1;
 
         private double _continuousWorkMs = 0;
         private double _pomodoroCooldownMs = 0;
@@ -173,22 +176,29 @@ namespace FrenchiePet
                 _elapsedMs += dtMs;
             }
 
-            bool cursorMoved = false;
-            if (_lastCursorX != int.MinValue)
+            if (_lastCursorX == int.MinValue)
             {
-                int dx = cursorX - _lastCursorX;
-                int dy = cursorY - _lastCursorY;
-                if (dx * dx + dy * dy >= MaxCursorDriftForTypingPx * MaxCursorDriftForTypingPx)
-                {
-                    cursorMoved = true;
-                }
+                _lastCursorX = cursorX;
+                _lastCursorY = cursorY;
+                _lastTypingPulseMs = _elapsedMs;
+                return false;
             }
+
+            if ((_elapsedMs - _lastTypingPulseMs) < TypingPulseIntervalMs)
+            {
+                return false;
+            }
+
+            int dx = cursorX - _lastCursorX;
+            int dy = cursorY - _lastCursorY;
+            bool cursorMoved = (dx * dx + dy * dy >= MaxCursorDriftForTypingPx * MaxCursorDriftForTypingPx);
+
             _lastCursorX = cursorX;
             _lastCursorY = cursorY;
+            _lastTypingPulseMs = _elapsedMs;
 
-            if (!cursorMoved && idleMs < ActiveTypingIdleThresholdMs && (_elapsedMs - _lastTypingPulseMs) >= TypingPulseIntervalMs)
+            if (!cursorMoved && idleMs < ActiveTypingIdleThresholdMs)
             {
-                _lastTypingPulseMs = _elapsedMs;
                 return RecordKeyPress(_elapsedMs);
             }
 
@@ -205,7 +215,8 @@ namespace FrenchiePet
         public bool PollWindowMinimized(double dtMs)
         {
             _minCheckAccumMs += dtMs;
-            if (_minCheckAccumMs < 150.0) return false;
+            _surfaceRefreshAccumMs += dtMs;
+            if (_minCheckAccumMs < 400.0) return false;
             _minCheckAccumMs = 0;
 
             bool minimized = false;
@@ -227,11 +238,15 @@ namespace FrenchiePet
             }
 
             _lastFgWindow = NativeMethods.GetForegroundWindow();
-            _trackedWindows.Clear();
-            List<WindowSurface> surfaces = WindowSurfaceTracker.GetTopLevelSurfaces();
-            for (int i = 0; i < surfaces.Count; i++)
+            if (_surfaceRefreshAccumMs >= 1000.0 || _trackedWindows.Count == 0)
             {
-                _trackedWindows.Add(surfaces[i].Handle);
+                _surfaceRefreshAccumMs = 0;
+                _trackedWindows.Clear();
+                List<WindowSurface> surfaces = WindowSurfaceTracker.GetTopLevelSurfaces();
+                for (int i = 0; i < surfaces.Count; i++)
+                {
+                    _trackedWindows.Add(surfaces[i].Handle);
+                }
             }
 
             return minimized;
@@ -252,16 +267,39 @@ namespace FrenchiePet
 
         public bool PollRecycleBinEmptied(double dtMs)
         {
+            long readyCount = Interlocked.Exchange(ref _pendingRecycleItems, -1);
+            bool emptied = false;
+            if (readyCount >= 0)
+            {
+                emptied = CheckRecycleBinCount(readyCount);
+            }
+
             _recycleCheckAccumMs += dtMs;
-            if (_recycleCheckAccumMs < 2000.0) return false;
+            if (_recycleCheckAccumMs < 2000.0) return emptied;
             _recycleCheckAccumMs = 0;
 
-            long count;
-            if (!NativeMethods.TryGetRecycleBinItemCount(out count))
+            if (Interlocked.CompareExchange(ref _recycleQueryInFlight, 1, 0) == 0)
             {
-                return false;
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try
+                    {
+                        long count;
+                        if (NativeMethods.TryGetRecycleBinItemCount(out count))
+                        {
+                            Interlocked.Exchange(ref _pendingRecycleItems, count);
+                        }
+                    }
+                    catch
+                    {
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _recycleQueryInFlight, 0);
+                    }
+                });
             }
-            return CheckRecycleBinCount(count);
+            return emptied;
         }
     }
 }

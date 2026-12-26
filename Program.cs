@@ -28,6 +28,7 @@ namespace FrenchiePet
             }
 
             bool isRestartAfterUpdate = false;
+            bool isNoUpdate = false;
             if (args != null)
             {
                 for (int i = 0; i < args.Length; i++)
@@ -40,13 +41,25 @@ namespace FrenchiePet
                         {
                             isRestartAfterUpdate = true;
                         }
+                        if (string.Equals(args[i], "--no-update", StringComparison.OrdinalIgnoreCase))
+                        {
+                            isNoUpdate = true;
+                        }
+                    }
+                    else if (string.Equals(args[i], "--external-assets", StringComparison.OrdinalIgnoreCase))
+                    {
+                        AppLogger.UseExternalAssets = true;
                     }
                 }
             }
 
-            if (isRestartAfterUpdate)
+            if (isRestartAfterUpdate || isNoUpdate)
             {
                 AutoUpdater.CleanupTempUpdater();
+            }
+            if (isRestartAfterUpdate)
+            {
+                AutoUpdater.CleanupBackupExe(Application.ExecutablePath);
             }
 
             AppLogger.Info("Startup", "Starting Mini Filip v" + AutoUpdater.GetDisplayVersion(AutoUpdater.GetCurrentVersion()));
@@ -153,13 +166,16 @@ namespace FrenchiePet
 
         private static Bitmap LoadSpriteSheet()
         {
-            string diskPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "frenchie_sheet.png");
-            if (File.Exists(diskPath))
+            if (AppLogger.UseExternalAssets)
             {
-                using (FileStream fs = new FileStream(diskPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-                using (Image img = Image.FromStream(fs))
+                string diskPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "frenchie_sheet.png");
+                if (File.Exists(diskPath))
                 {
-                    return new Bitmap(img);
+                    using (FileStream fs = new FileStream(diskPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    using (Image img = Image.FromStream(fs))
+                    {
+                        return new Bitmap(img);
+                    }
                 }
             }
 
@@ -172,6 +188,16 @@ namespace FrenchiePet
                     {
                         return new Bitmap(img);
                     }
+                }
+            }
+
+            string fallbackDiskPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "frenchie_sheet.png");
+            if (File.Exists(fallbackDiskPath))
+            {
+                using (FileStream fs = new FileStream(fallbackDiskPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (Image img = Image.FromStream(fs))
+                {
+                    return new Bitmap(img);
                 }
             }
 

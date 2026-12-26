@@ -10,6 +10,7 @@ namespace FrenchiePet
         private static readonly object SyncRoot = new object();
 
         internal static string LogDirectoryOverride = null;
+        internal static volatile bool UseExternalAssets = false;
 
         public static string GetLogDirectory()
         {

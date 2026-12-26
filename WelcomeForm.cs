@@ -19,7 +19,9 @@ namespace FrenchiePet
 
         public WelcomeForm(Icon appIcon, int daysTogether, int petsCount, string bondStage)
         {
-            float dpi = NativeMethods.GetDpiScaleForPoint(Cursor.Position);
+            Point targetCursor = Cursor.Position;
+            Rectangle targetWa = Screen.FromPoint(targetCursor).WorkingArea;
+            float dpi = NativeMethods.GetDpiScaleForPoint(targetCursor);
             if (dpi < 1.0f) dpi = 1.0f;
 
             int pad = ScalePx(22, dpi);
@@ -33,7 +35,7 @@ namespace FrenchiePet
             MaximizeBox = false;
             MinimizeBox = false;
             ShowInTaskbar = false;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.Manual;
             TopMost = true;
             BackColor = BgCanvas;
             ForeColor = InkDark;
@@ -144,6 +146,9 @@ namespace FrenchiePet
             AcceptButton = okBtn;
 
             ClientSize = new Size(clientW, y + btnH + ScalePx(18, dpi));
+            Location = new Point(
+                targetWa.Left + (targetWa.Width - Width) / 2,
+                targetWa.Top + (targetWa.Height - Height) / 2);
         }
 
         private static int ScalePx(int px, float dpi)

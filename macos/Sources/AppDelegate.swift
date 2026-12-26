@@ -5,17 +5,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var overlayWindow: OverlayWindow!
     private var overlayView: WorldOverlayView!
+    private var bedHitWindow: PropHitWindow!
+    private var foodHitWindow: PropHitWindow!
+    private var waterHitWindow: PropHitWindow!
     private var petWindow: PetWindow!
     private var petView: PetCanvasView!
 
     private var engine: PetEngine!
     private let weatherService = WeatherService()
     private let updateChecker = UpdateChecker()
+    private var cityPickerWindow: CityPickerWindow?
     private var weatherTimer: Timer?
     private var timer: Timer?
     private var currentTimerInterval: TimeInterval = 1.0 / 30.0
     private var activeScreen: NSScreen?
     private var callCheckAccum: Double = 0
+    private var callCheckInFlight: Bool = false
+    private var appearanceCheckAccum: Double = 0
     private var lastTick: TimeInterval = ProcessInfo.processInfo.systemUptime
     private var escMonitor: Any?
     private var lastPetRenderHash: Int = 0
@@ -52,6 +58,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         overlayWindow.contentView = overlayView
         overlayWindow.orderFrontRegardless()
+
+        bedHitWindow = PropHitWindow(rect: WorldOverlayView.bedRect(in: screenFrame, engine: engine))
+        bedHitWindow.onClicked = { [weak self] in
+            guard let self = self else { return }
+            self.engine.toggleQuietMode(screen: self.currentScreen)
+        }
+        foodHitWindow = PropHitWindow(rect: WorldOverlayView.foodBowlRect(in: screenFrame, engine: engine))
+        foodHitWindow.onClicked = { [weak self] in
+            guard let self = self else { return }
+            self.engine.feedNow(screen: self.currentScreen)
+        }
+        waterHitWindow = PropHitWindow(rect: WorldOverlayView.waterBowlRect(in: screenFrame, engine: engine))
+        waterHitWindow.onClicked = { [weak self] in
+            guard let self = self else { return }
+            self.engine.triggerAction(.drinking, screen: self.currentScreen)
+        }
+        syncPropHitWindows(screen: screenFrame)
 
         let petSize = engine.displaySize
         petWindow = PetWindow(size: petSize)
@@ -180,19 +203,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         let mouse = NSEvent.mouseLocation
-        let overBed = engine.settings.showBed && !(engine.state == .sleep && engine.atlas.hasBuiltInSleepBed)
-            && WorldOverlayView.bedRect(in: screen, engine: engine).insetBy(dx: -4, dy: -4).contains(mouse)
-        let overFood = engine.settings.showFoodBowl
-            && WorldOverlayView.foodBowlRect(in: screen, engine: engine).insetBy(dx: -4, dy: -4).contains(mouse)
-        let overWater = engine.settings.showWaterBowl
-            && WorldOverlayView.waterBowlRect(in: screen, engine: engine).insetBy(dx: -4, dy: -4).contains(mouse)
-        let wantOverlayClick = overBed || overFood || overWater
-        if overlayWindow.ignoresMouseEvents == wantOverlayClick {
-            overlayWindow.ignoresMouseEvents = !wantOverlayClick
-        }
+        syncPropHitWindows(screen: screen)
 
         engine.update(dt: dt, screen: screen, mouse: mouse)
         syncLaserEscMonitor()
+
+        appearanceCheckAccum += dt
+        if appearanceCheckAccum >= 10.0 {
+            appearanceCheckAccum = 0
+            engine.isDarkAppearance = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        }
 
         callCheckAccum += dt
         if callCheckAccum >= 2.5 {
@@ -200,6 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             updateCallQuietState(screen: screen)
         }
 
+        let isSleeping = (engine.state == .sleep || engine.state == .sleepFloor)
         let hasDynamicOverlay = !engine.particles.isEmpty
             || engine.activeToy != nil
             || engine.activeBug != nil
@@ -210,8 +231,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             || engine.isSnowing
             || !engine.crumbs.isEmpty
             || engine.treasure != nil
-        let isCalmState = (engine.state == .sleep || engine.state == .sleepFloor || engine.state == .idle || engine.state == .sit)
-        let desiredInterval: TimeInterval = (isCalmState && !hasDynamicOverlay) ? (1.0 / 10.0) : (1.0 / 30.0)
+        let isCalmState = (engine.state == .idle || engine.state == .sit)
+        let desiredInterval: TimeInterval
+        if isSleeping {
+            desiredInterval = 1.0 / 15.0
+        } else if isCalmState && !hasDynamicOverlay {
+            desiredInterval = 1.0 / 10.0
+        } else {
+            desiredInterval = 1.0 / 30.0
+        }
         scheduleTimer(interval: desiredInterval)
 
         syncPetWindowFrame()
@@ -253,25 +281,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func syncPropHitWindows(screen: NSRect) {
+        let showBed = engine.settings.showBed && !(engine.state == .sleep && engine.atlas.hasBuiltInSleepBed)
+        updateHitWindow(bedHitWindow, visible: showBed, rect: WorldOverlayView.bedRect(in: screen, engine: engine))
+        updateHitWindow(foodHitWindow, visible: engine.settings.showFoodBowl, rect: WorldOverlayView.foodBowlRect(in: screen, engine: engine))
+        updateHitWindow(waterHitWindow, visible: engine.settings.showWaterBowl, rect: WorldOverlayView.waterBowlRect(in: screen, engine: engine))
+    }
+
+    private func updateHitWindow(_ win: PropHitWindow?, visible: Bool, rect: NSRect) {
+        guard let win = win else { return }
+        if !visible {
+            if win.isVisible { win.orderOut(nil) }
+            return
+        }
+        let target = rect.insetBy(dx: -4, dy: -4)
+        if win.frame != target {
+            win.setFrame(target, display: false)
+        }
+        if !win.isVisible {
+            win.orderFrontRegardless()
+        }
+    }
+
     private func updateCallQuietState(screen: NSRect) {
         guard engine.settings.pauseInCalls else {
-            if engine.sleepingFromCall {
-                engine.sleepingFromCall = false
-                if engine.quietMode {
-                    engine.toggleQuietMode(screen: screen)
-                }
-            }
+            engine.handleCallStateChanged(isActive: false, screen: screen)
             return
         }
 
-        let active = isMicrophoneInUse()
-        if active && !engine.quietMode && !engine.sleepingFromCall {
-            engine.sleepingFromCall = true
-            engine.toggleQuietMode(screen: screen)
-        } else if !active && engine.sleepingFromCall {
-            engine.sleepingFromCall = false
-            if engine.quietMode {
-                engine.toggleQuietMode(screen: screen)
+        if callCheckInFlight { return }
+        callCheckInFlight = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self = self else { return }
+            let active = self.isMicrophoneInUse()
+            DispatchQueue.main.async {
+                self.callCheckInFlight = false
+                self.engine.handleCallStateChanged(isActive: active, screen: self.currentScreen)
             }
         }
     }
@@ -448,6 +493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             weatherTitle = Strings.optAutoWeather
         }
         addToggleItem(to: settingsMenu, title: weatherTitle, checked: engine.settings.autoWeather, action: #selector(toggleAutoWeather))
+        addActionItem(to: settingsMenu, title: Strings.optChooseCity, action: #selector(openCityPicker))
         addActionItem(to: settingsMenu, title: Strings.optRefreshLocation, action: #selector(refreshWeatherLocation))
         addToggleItem(to: settingsMenu, title: Strings.optThoughtBubbles, checked: engine.settings.thoughtBubbles, action: #selector(toggleThoughts))
         addToggleItem(to: settingsMenu, title: Strings.optPauseInCalls, checked: engine.settings.pauseInCalls, action: #selector(togglePauseInCalls))
@@ -546,8 +592,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             refreshWeather(force: true)
         }
     }
+    @objc private func openCityPicker() {
+        if let existing = cityPickerWindow {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let picker = CityPickerWindow(
+            currentCity: weatherService.currentCityName,
+            isManual: weatherService.isManualCity
+        ) { [weak self] chosen in
+            guard let self = self else { return }
+            self.cityPickerWindow = nil
+            if let city = chosen {
+                self.weatherService.setManualCity(city)
+            } else {
+                self.weatherService.clearManualCity()
+            }
+            self.engine.settings.autoWeather = true
+            self.engine.settings.save()
+            self.refreshWeather(force: true)
+        }
+        cityPickerWindow = picker
+        NSApp.activate(ignoringOtherApps: true)
+        picker.makeKeyAndOrderFront(nil)
+    }
+
     @objc private func refreshWeatherLocation() {
-        weatherService.resetCachedLocation()
+        weatherService.clearManualCity()
         if engine.settings.autoWeather {
             refreshWeather(force: true)
         }

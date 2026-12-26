@@ -135,7 +135,7 @@ namespace FrenchiePet
             {
                 string baseDir = AppDomain.CurrentDomain.BaseDirectory;
                 string filePath = Path.Combine(baseDir, "balance.json");
-                if (File.Exists(filePath))
+                if (AppLogger.UseExternalAssets && File.Exists(filePath))
                 {
                     using (FileStream fs = File.OpenRead(filePath))
                     {
@@ -149,6 +149,14 @@ namespace FrenchiePet
                     if (res != null)
                     {
                         return LoadFromJsonStream(res);
+                    }
+                }
+
+                if (File.Exists(filePath))
+                {
+                    using (FileStream fs = File.OpenRead(filePath))
+                    {
+                        return LoadFromJsonStream(fs);
                     }
                 }
             }

@@ -365,10 +365,7 @@ namespace FrenchiePet
 
             if (_posY < groundY - 2f)
             {
-                _state = PetState.Falling;
-                _velX = 0f;
-                _velY = 0f;
-                _frameIndex = 2;
+                EnterFallingState(0f, 0f, 2);
             }
             else
             {
@@ -404,10 +401,7 @@ namespace FrenchiePet
                 float pScale = PhysicsScale;
                 _posX = _peekFromLeft ? (_peekMonitorWa.Left + 10f) : (_peekMonitorWa.Right - _atlas.ScaledWidth - 10f);
                 _facingRight = _peekFromLeft;
-                _state = PetState.Falling;
-                _velX = (_peekFromLeft ? 120f : -120f) * pScale;
-                _velY = -170f * pScale;
-                _frameIndex = 2;
+                EnterFallingState((_peekFromLeft ? 120f : -120f) * pScale, -170f * pScale, 2);
                 SpawnEmotion(ParticleKind.Exclamation);
                 SpawnHearts(1);
                 return;

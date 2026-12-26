@@ -333,14 +333,12 @@ namespace FrenchiePet
 
     internal sealed class WindowHideSeekState : IPetState
     {
-        public bool Active;
-
         public PetState Kind { get { return PetState.WindowHideSeek; } }
-        public void Enter(PetForm pet) { Active = true; }
+        public void Enter(PetForm pet) { }
         public void Update(PetForm pet, float dt, double dtMs, Rectangle wa, float groundY, float activeLeft, float activeRight, float activeGroundY)
         {
             pet.UpdateWindowHideSeek(dt, dtMs);
         }
-        public void Exit(PetForm pet) { Active = false; }
+        public void Exit(PetForm pet) { }
     }
 }
